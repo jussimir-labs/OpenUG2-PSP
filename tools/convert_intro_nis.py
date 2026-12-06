@@ -228,9 +228,10 @@ def nis_audio(game, out, cand, endings):
             'NIS_Select_End': ('End', lambda p: (p[0], p[1]) in end_ok)}
     lines = {'Start': [], 'End': []}
     big, rates = bytearray(), set()
-    with (game / f'ZZDATA{arc}.BIN').open('rb') as f:
+    zz_path, zz_base, _ = n2source.zzdata_location(game, arc)
+    with zz_path.open('rb') as f:
         def read(at, n):
-            f.seek(sector * 2048 + at)
+            f.seek(zz_base + sector * 2048 + at)
             return f.read(n)
         for b, (_, tsize, toff, base) in enumerate(banks):
             t = idx[toff:toff + tsize]

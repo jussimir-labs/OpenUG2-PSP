@@ -27,6 +27,8 @@ import threading
 
 import numpy as np
 import quadprog
+from scipy import sparse
+from scipy.sparse.linalg import splu
 from generator_diagnostics import stage
 
 # Seconds one QP may take. quadprog's Goldfarb-Idnani loop has no iteration
@@ -66,40 +68,133 @@ def solve_qp(H, a, C, b, seconds=None):
     return out['x']
 
 
-def _rows(sel, A_inv, closed):
-    """sel @ A_inv for a selection matrix (sel[i, 4i + k] = c, open: its last row dense)."""
-    n = sel.shape[0]
-    cols = [int(np.flatnonzero(sel[i])[0]) for i in range(n - (0 if closed else 1))]
-    out = np.empty((n, A_inv.shape[1]))
-    out[:len(cols)] = A_inv[cols] * sel[np.arange(len(cols)), cols][:, None].astype(float) + 0.0
+def calc_splines_sparse(path: np.ndarray, psi_s: float = None, psi_e: float = None,
+                        use_dist_scaling: bool = True):
+    """Sparse equivalent of trajectory_planning_helpers.calc_splines.calc_splines().
+
+    Builds the 4*no_splines x 4*no_splines cubic spline linear system directly
+    as a CSC sparse matrix (O(N) memory instead of O(N^2)) and solves it with
+    sparse LU. Returns (coeffs_x, coeffs_y, A_csc, normvec_normalized).
+    """
+    closed = bool(np.all(np.isclose(path[0], path[-1])) and psi_s is None)
+    if not closed and (psi_s is None or psi_e is None):
+        raise RuntimeError("Headings must be provided for unclosed spline calculation!")
+
+    no_splines = path.shape[0] - 1
+    if use_dist_scaling:
+        el_lengths = np.sqrt(np.sum(np.power(np.diff(path, axis=0), 2), axis=1))
+        if closed:
+            el_lengths = np.append(el_lengths, el_lengths[0])
+        scaling = el_lengths[:-1] / el_lengths[1:]
+    else:
+        el_lengths = None
+        scaling = np.ones(no_splines - 1)
+
+    n = no_splines * 4
+    rows = []
+    cols = []
+    vals = []
+
+    def add(r, c, v):
+        rows.append(r)
+        cols.append(c)
+        vals.append(v)
+
+    b_x = np.zeros(n, dtype=np.float64)
+    b_y = np.zeros(n, dtype=np.float64)
+
+    for i in range(no_splines):
+        j = i * 4
+        # Row j: a_0i = p_i
+        add(j, j, 1.0)
+        # Row j+1: a_0i + a_1i + a_2i + a_3i = p_{i+1}
+        add(j + 1, j, 1.0)
+        add(j + 1, j + 1, 1.0)
+        add(j + 1, j + 2, 1.0)
+        add(j + 1, j + 3, 1.0)
+        if i < no_splines - 1:
+            s = float(scaling[i])
+            # Row j+2: a_1i + 2 a_2i + 3 a_3i - s * a_1(i+1) = 0
+            add(j + 2, j + 1, 1.0)
+            add(j + 2, j + 2, 2.0)
+            add(j + 2, j + 3, 3.0)
+            add(j + 2, j + 5, -s)
+            # Row j+3: 2 a_2i + 6 a_3i - 2 s^2 * a_2(i+1) = 0
+            add(j + 3, j + 2, 2.0)
+            add(j + 3, j + 3, 6.0)
+            add(j + 3, j + 6, -2.0 * s * s)
+        b_x[j] = path[i, 0]
+        b_x[j + 1] = path[i + 1, 0]
+        b_y[j] = path[i, 1]
+        b_y[j + 1] = path[i + 1, 1]
+
     if not closed:
-        # (the BLAS's sum for that row as in the whole product: two rows go
-        # through the same matrix kernel; a single row takes a vector path,
-        # summed in another order)
-        out[-1:] = np.matmul(sel[-2:], A_inv)[-1:]
+        add(n - 2, 1, 1.0)
+        el_s = 1.0 if el_lengths is None else float(el_lengths[0])
+        b_x[n - 2] = math.cos(psi_s + math.pi / 2) * el_s
+        b_y[n - 2] = math.sin(psi_s + math.pi / 2) * el_s
+
+        add(n - 1, n - 3, 1.0)
+        add(n - 1, n - 2, 2.0)
+        add(n - 1, n - 1, 3.0)
+        el_e = 1.0 if el_lengths is None else float(el_lengths[-1])
+        b_x[n - 1] = math.cos(psi_e + math.pi / 2) * el_e
+        b_y[n - 1] = math.sin(psi_e + math.pi / 2) * el_e
+    else:
+        s = float(scaling[-1])
+        add(n - 2, 1, s)
+        add(n - 2, n - 3, -1.0)
+        add(n - 2, n - 2, -2.0)
+        add(n - 2, n - 1, -3.0)
+
+        add(n - 1, 2, 2.0 * s * s)
+        add(n - 1, n - 2, -2.0)
+        add(n - 1, n - 1, -6.0)
+
+    A = sparse.csc_matrix((vals, (rows, cols)), shape=(n, n), dtype=np.float64)
+    lu = splu(A)
+    x_les = lu.solve(b_x)
+    y_les = lu.solve(b_y)
+    coeffs_x = x_les.reshape((no_splines, 4))
+    coeffs_y = y_les.reshape((no_splines, 4))
+    normvec = np.stack((coeffs_y[:, 1], -coeffs_x[:, 1]), axis=1)
+    norm_factors = 1.0 / np.sqrt(np.sum(np.power(normvec, 2), axis=1))
+    normvec_normalized = norm_factors[:, None] * normvec
+    return coeffs_x, coeffs_y, A, normvec_normalized
+
+
+def _apply_ex_b(v, no_points, no_splines, closed):
+    out = np.empty(no_points, dtype=np.float64)
+    out[:no_splines] = v[1::4]
+    if not closed:
+        out[-1] = v[-3] + 2.0 * v[-2] + 3.0 * v[-1]
     return out
 
 
-def _diag(m):
-    return np.diagonal(m).copy()
+def _apply_ex_c(v, no_points, no_splines, closed):
+    out = np.empty(no_points, dtype=np.float64)
+    out[:no_splines] = 2.0 * v[2::4]
+    if not closed:
+        out[-1] = 2.0 * v[-2] + 6.0 * v[-1]
+    return out
 
 
-def _dd(a, b):
-    """diag @ diag."""
-    return np.diag(_diag(a) * _diag(b) + 0.0)
+def _factor_spline_matrix(A):
+    A_csc = A.tocsc() if sparse.issparse(A) else sparse.csc_matrix(A)
+    return splu(A_csc)
 
 
-def _dm(d, m):
-    """diag @ matrix."""
-    return _diag(d)[:, None] * m + 0.0
-
-
-def opt_min_curv(reftrack: np.ndarray, normvectors: np.ndarray, A: np.ndarray, kappa_bound: float, w_veh: float,
+def opt_min_curv(reftrack: np.ndarray, normvectors: np.ndarray, A, kappa_bound: float, w_veh: float,
                  closed: bool = True, psi_s: float = None, psi_e: float = None, fix_s: bool = False,
                  fix_e: bool = False, *, retry_kappa_bound: float | None = None) -> tuple:
     """opt_min_curv() of trajectory_planning_helpers: the lateral shift of
     every reference point (alpha) minimising the summed curvature inside the
-    track's widths, curvature within kappa_bound. Returns (alpha, 0.0)."""
+    track's widths, curvature within kappa_bound. Returns (alpha, 0.0).
+
+    Uses sparse LU factorization of A (O(N) memory, milliseconds) instead of
+    a dense (4N x 4N) inverse, and 1D diagonal vectors instead of N x N
+    diagonal matrices.
+    """
     no_points = reftrack.shape[0]
     no_splines = no_points if closed else no_points - 1
     if no_points != normvectors.shape[0]:
@@ -108,91 +203,118 @@ def opt_min_curv(reftrack: np.ndarray, normvectors: np.ndarray, A: np.ndarray, k
             or A.shape[0] != A.shape[1]:
         raise RuntimeError("Spline equation system matrix A has wrong dimensions!")
 
-    A_ex_b = np.zeros((no_points, no_splines * 4), dtype=int)
-    for i in range(no_splines):
-        A_ex_b[i, i * 4 + 1] = 1
-    if not closed:
-        A_ex_b[-1, -4:] = np.array([0, 1, 2, 3])
-    A_ex_c = np.zeros((no_points, no_splines * 4), dtype=int)
-    for i in range(no_splines):
-        A_ex_c[i, i * 4 + 2] = 2
-    if not closed:
-        A_ex_c[-1, -4:] = np.array([0, 0, 2, 6])
+    dev_max_right = reftrack[:, 2] - w_veh / 2
+    dev_max_left = reftrack[:, 3] - w_veh / 2
+    if not closed and fix_s:
+        dev_max_left = dev_max_left.copy()
+        dev_max_right = dev_max_right.copy()
+        dev_max_left[0] = 0.05
+        dev_max_right[0] = 0.05
+    if not closed and fix_e:
+        dev_max_left = dev_max_left.copy()
+        dev_max_right = dev_max_right.copy()
+        dev_max_left[-1] = 0.05
+        dev_max_right[-1] = 0.05
+    if np.any(-dev_max_right > dev_max_left) or np.any(-dev_max_left > dev_max_right):
+        raise RuntimeError("Problem not solvable, track might be too small to run with current safety distance!")
 
-    stage('invert-spline-matrix', rows=A.shape[0], matrix_bytes=A.nbytes)
-    A_inv = np.linalg.inv(A)
+    # Fast path: pure-Rust O(N) banded Mehrotra IPM solver (no dense H/C or quadprog).
+    # If the IPM reports infeasibility on kappa_bound, fall through to quadprog so
+    # the active-set solver tries kappa_bound (and retry_kappa_bound) identically.
+    try:
+        import native_accel
+        if native_accel.available():
+            stage('rust-ipm-solve', points=no_points)
+            try:
+                res = native_accel.opt_min_curv(
+                    reftrack[:, 0], reftrack[:, 1],
+                    dev_max_right, dev_max_left,
+                    normvectors[:, 0], normvectors[:, 1],
+                    closed, kappa_bound, psi_s, psi_e,
+                )
+            except ValueError:
+                res = None
+            if res is not None:
+                return res, 0.0
+    except ImportError:
+        pass
+
+    n4 = no_splines * 4
+    stage('invert-spline-matrix', rows=A.shape[0],
+          matrix_bytes=int(A.data.nbytes) if sparse.issparse(A) else int(A.nbytes))
+    lu = _factor_spline_matrix(A)
     stage('build-qp-matrices', points=no_points)
-    T_c = _rows(A_ex_c, A_inv, closed)
-    T_b = _rows(A_ex_b, A_inv, closed)
-    # The selected rows own their data. Release the dense inverse before
-    # constructing the Hessian and inequality matrices.
-    del A_inv, A_ex_b, A_ex_c
 
-    M_x = np.zeros((no_splines * 4, no_points))
-    M_y = np.zeros((no_splines * 4, no_points))
-    for i in range(no_splines):
-        j = i * 4
-        if i < no_points - 1:
-            M_x[j, i] = normvectors[i, 0]
-            M_x[j + 1, i + 1] = normvectors[i + 1, 0]
-            M_y[j, i] = normvectors[i, 1]
-            M_y[j + 1, i + 1] = normvectors[i + 1, 1]
-        else:
-            M_x[j, i] = normvectors[i, 0]
-            M_x[j + 1, 0] = normvectors[0, 0]
-            M_y[j, i] = normvectors[i, 1]
-            M_y[j + 1, 0] = normvectors[0, 1]
+    q_x = np.zeros(n4, dtype=np.float64)
+    q_y = np.zeros(n4, dtype=np.float64)
+    q_x[0::4] = reftrack[:no_splines, 0]
+    q_y[0::4] = reftrack[:no_splines, 1]
+    if closed:
+        q_x[1::4] = np.roll(reftrack[:, 0], -1)
+        q_y[1::4] = np.roll(reftrack[:, 1], -1)
+    else:
+        q_x[1::4] = reftrack[1:, 0]
+        q_y[1::4] = reftrack[1:, 1]
+        q_x[-2] = math.cos(psi_s + math.pi / 2)
+        q_y[-2] = math.sin(psi_s + math.pi / 2)
+        q_x[-1] = math.cos(psi_e + math.pi / 2)
+        q_y[-1] = math.sin(psi_e + math.pi / 2)
 
-    q_x = np.zeros((no_splines * 4, 1))
-    q_y = np.zeros((no_splines * 4, 1))
-    for i in range(no_splines):
-        j = i * 4
-        if i < no_points - 1:
-            q_x[j, 0] = reftrack[i, 0]
-            q_x[j + 1, 0] = reftrack[i + 1, 0]
-            q_y[j, 0] = reftrack[i, 1]
-            q_y[j + 1, 0] = reftrack[i + 1, 1]
-        else:
-            q_x[j, 0] = reftrack[i, 0]
-            q_x[j + 1, 0] = reftrack[0, 0]
-            q_y[j, 0] = reftrack[i, 1]
-            q_y[j + 1, 0] = reftrack[0, 1]
+    ax = lu.solve(q_x)
+    ay = lu.solve(q_y)
+    xp = _apply_ex_b(ax, no_points, no_splines, closed)
+    yp = _apply_ex_b(ay, no_points, no_splines, closed)
+    tc_qx = _apply_ex_c(ax, no_points, no_splines, closed)
+    tc_qy = _apply_ex_c(ay, no_points, no_splines, closed)
+
+    # Solve A^T X = A_ex_c^T to obtain T_c = A_ex_c @ A^{-1} without inverting A.
+    rhs_c = np.zeros((n4, no_points), dtype=np.float64)
+    rhs_c[np.arange(no_splines) * 4 + 2, np.arange(no_splines)] = 2.0
     if not closed:
-        q_x[-2, 0] = math.cos(psi_s + math.pi / 2)
-        q_y[-2, 0] = math.sin(psi_s + math.pi / 2)
-        q_x[-1, 0] = math.cos(psi_e + math.pi / 2)
-        q_y[-1, 0] = math.sin(psi_e + math.pi / 2)
+        rhs_c[-2, -1] = 2.0
+        rhs_c[-1, -1] = 6.0
+    T_c = lu.solve(rhs_c, trans='T').T
+    del rhs_c, lu
 
-    x_prime = np.eye(no_points, no_points) * np.matmul(T_b, q_x)
-    y_prime = np.eye(no_points, no_points) * np.matmul(T_b, q_y)
-    x_prime_sq = np.power(x_prime, 2)
-    y_prime_sq = np.power(y_prime, 2)
-    x_prime_y_prime = -2 * _dd(x_prime, y_prime)
-    curv_den = np.power(x_prime_sq + y_prime_sq, 1.5)
-    curv_part = np.divide(1, curv_den, out=np.zeros_like(curv_den), where=curv_den != 0)
-    curv_part_sq = np.power(curv_part, 2)
-    P_xx = _dd(curv_part_sq, y_prime_sq)
-    P_yy = _dd(curv_part_sq, x_prime_sq)
-    P_xy = _dd(curv_part_sq, x_prime_y_prime)
+    # Multiply T_c by sparse M_x and M_y directly (at most 2 nonzeros per column).
+    col_sum = np.zeros((no_points, no_points), dtype=np.float64)
+    if closed:
+        col_sum[:, :] = T_c[:, 0::4]
+        col_sum[:, 1:] += T_c[:, 1:-4:4]
+        col_sum[:, 0] += T_c[:, -3]
+    else:
+        col_sum[:, :-1] = T_c[:, 0::4]
+        col_sum[:, 1:] += T_c[:, 1::4]
+    del T_c
+    T_nx = col_sum * normvectors[:, 0][None, :]
+    T_ny = col_sum * normvectors[:, 1][None, :]
+    del col_sum
 
-    T_nx = np.matmul(T_c, M_x)
-    T_ny = np.matmul(T_c, M_y)
-    Pxx_Tnx, Pxy_Tnx, Pxy_Tny, Pyy_Tny = _dm(P_xx, T_nx), _dm(P_xy, T_nx), _dm(P_xy, T_ny), _dm(P_yy, T_ny)
-    H_x = np.matmul(T_nx.T, Pxx_Tnx)
-    H_xy = np.matmul(T_ny.T, Pxy_Tnx)
-    H_y = np.matmul(T_ny.T, Pyy_Tny)
-    H = H_x + H_xy + H_y
-    H = (H + H.T) / 2
+    xp_sq = xp * xp
+    yp_sq = yp * yp
+    xp_yp = -2.0 * xp * yp
+    curv_den = np.power(xp_sq + yp_sq, 1.5)
+    curv_part = np.divide(1.0, curv_den, out=np.zeros_like(curv_den), where=curv_den != 0)
+    curv_part_sq = curv_part * curv_part
+    pxx = curv_part_sq * yp_sq
+    pyy = curv_part_sq * xp_sq
+    pxy = curv_part_sq * xp_yp
 
-    f_x = 2 * np.matmul(np.matmul(q_x.T, T_c.T), Pxx_Tnx)
-    f_xy = np.matmul(np.matmul(q_x.T, T_c.T), Pxy_Tny) + np.matmul(np.matmul(q_y.T, T_c.T), Pxy_Tnx)
-    f_y = 2 * np.matmul(np.matmul(q_y.T, T_c.T), Pyy_Tny)
-    f = np.squeeze(f_x + f_xy + f_y)
+    Pxx_Tnx = pxx[:, None] * T_nx
+    Pxy_Tnx = pxy[:, None] * T_nx
+    Pxy_Tny = pxy[:, None] * T_ny
+    Pyy_Tny = pyy[:, None] * T_ny
+    H = (T_nx.T @ Pxx_Tnx) + (T_ny.T @ Pxy_Tnx) + (T_ny.T @ Pyy_Tny)
+    H = (H + H.T) * 0.5
 
-    Q_x = _dd(curv_part, y_prime)
-    Q_y = _dd(curv_part, x_prime)
-    E_kappa = _dm(Q_y, T_ny) - _dm(Q_x, T_nx)
-    k_kappa_ref = _dm(Q_y, np.matmul(T_c, q_y)) - _dm(Q_x, np.matmul(T_c, q_x))
+    f = (2.0 * (tc_qx @ Pxx_Tnx)
+         + (tc_qx @ Pxy_Tny) + (tc_qy @ Pxy_Tnx)
+         + 2.0 * (tc_qy @ Pyy_Tny))
+
+    qx_d = curv_part * yp
+    qy_d = curv_part * xp
+    E_kappa = qy_d[:, None] * T_ny - qx_d[:, None] * T_nx
+    k_kappa_ref = qy_d * tc_qy - qx_d * tc_qx
 
     dev_max_right = reftrack[:, 2] - w_veh / 2
     dev_max_left = reftrack[:, 3] - w_veh / 2
@@ -207,12 +329,11 @@ def opt_min_curv(reftrack: np.ndarray, normvectors: np.ndarray, A: np.ndarray, k
     C = -np.vstack((np.eye(no_points), -np.eye(no_points), E_kappa, -E_kappa)).T
     a = -f
     widths = np.append(dev_max_right, dev_max_left)
-    unit = np.ones((no_points, 1))
 
     def solve(bound):
-        con_ge = unit * bound - k_kappa_ref
-        con_le = -(unit * -bound - k_kappa_ref)
-        return solve_qp(H, a, C, -np.concatenate((widths, con_ge[:, 0], con_le[:, 0])))
+        con_ge = bound - k_kappa_ref
+        con_le = bound + k_kappa_ref
+        return solve_qp(H, a, C, -np.concatenate((widths, con_ge, con_le)))
 
     # Relaxing the bound changes only the right-hand sides. The Python
     # quadprog binding copies its inputs before passing them to the solver.

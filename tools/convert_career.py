@@ -847,9 +847,7 @@ def trigger_pack(game):
     """The city's trigger records (leaf 0x3414A of HOOD_PACK, see below)."""
     z = (game / 'ZDIR.BIN').read_bytes()
     _, arc, sector, _, size, _ = [e for e in struct.iter_unpack('<6I', z) if e[0] == HOOD_PACK][0]
-    with (game / f'ZZDATA{arc}.BIN').open('rb') as f:
-        f.seek(sector * 2048)
-        pack = f.read(size)
+    pack = n2source.read_zzdata(game, arc, sector * 2048, size)
     return [pack[p:p + n] for t, p, n in chunks(pack, 8, len(pack)) if t == 0x3414A][0]
 
 
@@ -897,9 +895,7 @@ def hoods(game):
     from n2feng import bin_hash
     z = (game / 'ZDIR.BIN').read_bytes()
     _, arc, sector, _, size, _ = [e for e in struct.iter_unpack('<6I', z) if e[0] == HOOD_PACK][0]
-    with (game / f'ZZDATA{arc}.BIN').open('rb') as f:
-        f.seek(sector * 2048)
-        pack = f.read(size)
+    pack = n2source.read_zzdata(game, arc, sector * 2048, size)
     names = list(HOODS)
     by_hash = {bin_hash(n): k for k, n in enumerate(names)}
     leaf = [pack[p:p + n] for t, p, n in chunks(pack, 8, len(pack)) if t == 0x3414A][0]

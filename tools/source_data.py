@@ -3,7 +3,7 @@ Stdlib only; opens user ZDIR/ZZDATA ranges, never game executables or RAM.
 Only original numeric topology leaves are read, not render meshes/textures.
 """
 from pathlib import Path
-import struct,hashlib,math
+import json,struct,hashlib,math
 
 def game_hash(name):
  h=0xffffffff
@@ -26,15 +26,22 @@ class Archive:
   self.game=Path(game);z=(self.game/'ZDIR.BIN').read_bytes()
   if len(z)%24:raise ValueError('ZDIR length')
   self.entries=list(struct.iter_unpack('<6I',z));self.zdir_sha256=hashlib.sha256(z).hexdigest();self.read_bytes=0
+  mp=self.game/'.iso-map.json'
+  self.iso_map=json.loads(mp.read_text(encoding='utf-8'))if mp.is_file()else None
  def ranges(self,name):
   rows=[e for e in self.entries if e[0]==game_hash(name)]
   if not rows:raise ValueError('missing source logical file '+name)
   result=[]
   for _,archive,sector,_,size,_ in rows:
    if archive>9:raise ValueError('archive index')
-   path=self.game/f'ZZDATA{archive}.BIN';base=sector*2048
-   if base+size>path.stat().st_size:raise ValueError('source logical range outside archive')
-   result.append((path,base,size))
+   fn=f'ZZDATA{archive}.BIN';path=self.game/fn;off=0
+   if path.is_file():total=path.stat().st_size
+   elif self.iso_map and fn in self.iso_map.get('files',{}):
+    path=Path(self.iso_map['iso']);off,total=self.iso_map['files'][fn]
+   else:total=path.stat().st_size
+   base=sector*2048
+   if base+size>total:raise ValueError('source logical range outside archive')
+   result.append((path,off+base,size))
   return result
  def read(self,path,at,n):
   with path.open('rb')as f:f.seek(at);b=f.read(n)

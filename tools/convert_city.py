@@ -305,73 +305,132 @@ def mark_sheets(batches):
     # ~0.1 rad, the planes within SHEET_GAP + slack, sorted by plane offset.
     # (each group's offsets along its own direction: a big surface a little
     # askew may stand a few metres off at its centre, hence the slack)
-    nb = 32
-    theta = np.arctan2(N[idx, 1], N[idx, 0]) % np.pi
-    tb = np.minimum((theta / (np.pi / nb)).astype(int), nb - 1)
-    xy = P[idx, :, :2].mean(1)
-    groups = {b: np.nonzero(tb == b)[0] for b in np.unique(tb)}
+    P_idx = P[idx]
+    N_idx = N[idx]
+    cut_idx = cut[idx]
     moved = {}
-    for b, mine in groups.items():
-        c = (b + .5) * np.pi / nb
-        near_b = np.concatenate([groups.get((b + d) % nb, np.zeros(0, int)) for d in (-1, 0, 1)])
-        off = xy[near_b] @ np.array([np.cos(c), np.sin(c)])
-        order = np.argsort(off)
-        so = off[order]
-        order = near_b[order]
-        slack = SHEET_GAP + 6.0
-        at = xy[mine] @ np.array([np.cos(c), np.sin(c)])
-        lo = np.searchsorted(so, at - slack)
-        hi = np.searchsorted(so, at + slack)
-        for m, a, z in zip(mine, lo, hi):
-            if z - a < 2 or cut[idx[m]]:
-                continue
-            us = idx[order[a:z]]
-            t = idx[m]
-            us = us[us != t]
-            n = N[t]
-            dots = N[us] @ n
-            us = us[np.abs(dots) > SHEET_PARALLEL]
-            if not len(us):
-                continue
-            U, M = P[us], N[us]
-            e0, e1 = U[:, 1] - U[:, 0], U[:, 2] - U[:, 0]
-            d00, d01, d11 = (e0 * e0).sum(1), (e0 * e1).sum(1), (e1 * e1).sum(1)
-            den = d00 * d11 - d01 * d01
-            good = den > 1e-12
-            # SHEET_EDGE past each edge, in its barycentric (the height over it)
-            area2 = np.sqrt(np.maximum(den, 1e-12))
-            t1, t2 = SHEET_EDGE * np.sqrt(d11) / area2, SHEET_EDGE * np.sqrt(d00) / area2
-            t0 = SHEET_EDGE * np.linalg.norm(e1 - e0, axis=1) / area2
-            side, layer, fence = 0, False, True
-            facing = dots[np.abs(dots) > SHEET_PARALLEL] > 0    # each surface the same way as the sheet
-            holed = cut[us]
-            for v in samples @ P[t]:
-                dist = np.einsum('ij,ij->i', U[:, 0] - v, M) / (M @ n)   # along n to the surface's plane
-                q = v + dist[:, None] * n - U[:, 0]
-                d20, d21 = (q * e0).sum(1), (q * e1).sum(1)
-                with np.errstate(divide='ignore', invalid='ignore'):   # (a degenerate surface: good is false)
-                    b1 = (d11 * d20 - d01 * d21) / den
-                    b2 = (d00 * d21 - d01 * d20) / den
-                    cover = good & (np.abs(dist) > SHEET_MIN) & (np.abs(dist) <= SHEET_GAP) & \
-                        (b1 >= -t1) & (b2 >= -t2) & (b1 + b2 <= 1 + t0)
-                near = cover & facing & (np.abs(dist) <= SHEET_LAYER)
-                fence &= bool((near & holed).any())
-                cover &= ~holed
-                s = (2 if (cover & (dist > 0)).any() else 0) | (1 if (cover & (dist < 0)).any() else 0)
-                if side != -1:
-                    side = s if s in (1, 2) and side in (0, s) else -1
-                layer |= bool((near & ~holed).any())
-                if side == -1 and not fence:
-                    break
-            if side not in (1, 2) and fence:
-                # a plate on a fence's mesh: drawn over it (a decal), both
-                # ways (from behind, the fence's holes show its back)
+    import native_accel
+    rust_res = native_accel.mark_sheets(P_idx, N_idx, cut_idx, samples)
+    if rust_res is not None:
+        nz = np.nonzero(rust_res)[0]
+        for m in nz:
+            code = int(rust_res[m])
+            t = int(idx[m])
+            if code == 1:
                 moved[cand[t]] = (False, area[t] / 2, 'decal')
-            elif side in (1, 2):
-                # wound so that the GE keeps the side away from the surface
-                # (main.c's sceGuFrontFace(GU_CW)): its normal, by the right
-                # hand in the game's axes, toward the surface
-                moved[cand[t]] = (side == 1, area[t] / 2, 'cull+decal' if layer else 'cull')      # turned, m², how
+            elif code == 2:
+                moved[cand[t]] = (False, area[t] / 2, 'cull')
+            elif code == 3:
+                moved[cand[t]] = (True, area[t] / 2, 'cull')
+            elif code == 4:
+                moved[cand[t]] = (False, area[t] / 2, 'cull+decal')
+            elif code == 5:
+                moved[cand[t]] = (True, area[t] / 2, 'cull+decal')
+    else:
+        # Precompute per-triangle geometry once for all upright triangles.
+        E0_all = P_idx[:, 1] - P_idx[:, 0]
+        E1_all = P_idx[:, 2] - P_idx[:, 0]
+        D00_all = (E0_all * E0_all).sum(1)
+        D01_all = (E0_all * E1_all).sum(1)
+        D11_all = (E1_all * E1_all).sum(1)
+        DEN_all = D00_all * D11_all - D01_all * D01_all
+        GOOD_all = DEN_all > 1e-12
+        AREA2_all = np.sqrt(np.maximum(DEN_all, 1e-12))
+        T1_all = SHEET_EDGE * np.sqrt(D11_all) / AREA2_all
+        T2_all = SHEET_EDGE * np.sqrt(D00_all) / AREA2_all
+        T0_all = SHEET_EDGE * np.linalg.norm(E1_all - E0_all, axis=1) / AREA2_all
+        U0_all = P_idx[:, 0]
+        BMIN_all = P_idx.min(1)
+        BMAX_all = P_idx.max(1)
+        t0_c = np.where(GOOD_all, T0_all, 0.0)[:, None]
+        t1_c = np.where(GOOD_all, T1_all, 0.0)[:, None]
+        t2_c = np.where(GOOD_all, T2_all, 0.0)[:, None]
+        iv0 = U0_all - t1_c * E0_all - t2_c * E1_all
+        iv1 = U0_all + (1.0 + t0_c + t2_c) * E0_all - t2_c * E1_all
+        iv2 = U0_all - t1_c * E0_all + (1.0 + t0_c + t1_c) * E1_all
+        EBMIN_all = np.minimum(np.minimum(iv0, iv1), iv2)
+        EBMAX_all = np.maximum(np.maximum(iv0, iv1), iv2)
+        SAMP_all = np.einsum('sk,nkd->nsd', samples, P_idx)
+        pad = SHEET_GAP + 1e-3
+
+        nb = 32
+        theta = np.arctan2(N_idx[:, 1], N_idx[:, 0]) % np.pi
+        tb = np.minimum((theta / (np.pi / nb)).astype(int), nb - 1)
+        xy = P_idx[:, :, :2].mean(1)
+        groups = {b: np.nonzero(tb == b)[0] for b in np.unique(tb)}
+        for b, mine in groups.items():
+            c = (b + .5) * np.pi / nb
+            near_b = np.concatenate([groups.get((b + d) % nb, np.zeros(0, int)) for d in (-1, 0, 1)])
+            axis_v = np.array([np.cos(c), np.sin(c)])
+            off = xy[near_b] @ axis_v
+            order = np.argsort(off)
+            so = off[order]
+            order = near_b[order]
+            slack = SHEET_GAP + 6.0
+            at = xy[mine] @ axis_v
+            lo = np.searchsorted(so, at - slack)
+            hi = np.searchsorted(so, at + slack)
+            for m, a, z in zip(mine, lo, hi):
+                if z - a < 2 or cut_idx[m]:
+                    continue
+                us = order[a:z]
+                us = us[us != m]
+                if not len(us):
+                    continue
+                bm0, bm1 = BMIN_all[m] - pad, BMAX_all[m] + pad
+                in_box = ((EBMAX_all[us, 0] >= bm0[0]) & (EBMIN_all[us, 0] <= bm1[0]) &
+                          (EBMAX_all[us, 1] >= bm0[1]) & (EBMIN_all[us, 1] <= bm1[1]) &
+                          (EBMAX_all[us, 2] >= bm0[2]) & (EBMIN_all[us, 2] <= bm1[2]))
+                if not in_box.any():
+                    continue
+                us = us[in_box]
+                n = N_idx[m]
+                dots = N_idx[us] @ n
+                par = np.abs(dots) > SHEET_PARALLEL
+                if not par.any():
+                    continue
+                us = us[par]
+                dots_par = dots[par]
+                M = N_idx[us]
+                U0 = U0_all[us]
+                e0, e1 = E0_all[us], E1_all[us]
+                d00, d01, d11 = D00_all[us], D01_all[us], D11_all[us]
+                den = DEN_all[us]
+                good = GOOD_all[us]
+                t1, t2, t0 = T1_all[us], T2_all[us], T0_all[us]
+                facing = dots_par > 0
+                holed = cut_idx[us]
+                V = SAMP_all[m]
+                diff = U0[None, :, :] - V[:, None, :]
+                dist = (diff * M[None, :, :]).sum(2) / dots_par[None, :]
+                adist = np.abs(dist)
+                dist_ok = good[None, :] & (adist > SHEET_MIN) & (adist <= SHEET_GAP)
+                if not dist_ok.any():
+                    continue
+                q = dist[:, :, None] * n[None, None, :] - diff
+                d20 = (q * e0[None, :, :]).sum(2)
+                d21 = (q * e1[None, :, :]).sum(2)
+                with np.errstate(divide='ignore', invalid='ignore'):
+                    b1 = (d11[None, :] * d20 - d01[None, :] * d21) / den[None, :]
+                    b2 = (d00[None, :] * d21 - d01[None, :] * d20) / den[None, :]
+                    cover = dist_ok & (b1 >= -t1[None, :]) & (b2 >= -t2[None, :]) & (b1 + b2 <= 1 + t0[None, :])
+                near = cover & facing[None, :] & (adist <= SHEET_LAYER)
+                fence = bool((near & holed[None, :]).any(axis=1).all())
+                cov_solid = cover & ~holed[None, :]
+                pos_hit = (cov_solid & (dist > 0)).any(axis=1)
+                neg_hit = (cov_solid & (dist < 0)).any(axis=1)
+                if pos_hit.all() and not neg_hit.any():
+                    side = 2
+                elif neg_hit.all() and not pos_hit.any():
+                    side = 1
+                else:
+                    side = -1
+                layer = bool((near & ~holed[None, :]).any())
+                t = idx[m]
+                if side not in (1, 2) and fence:
+                    moved[cand[t]] = (False, area[t] / 2, 'decal')
+                elif side in (1, 2):
+                    moved[cand[t]] = (side == 1, area[t] / 2, 'cull+decal' if layer else 'cull')
     # a batch's few small ones stay as they are (a draw more for a trim's
     # sliver costs more than it shows), unless they are layers, whose fight
     # starts at a few tens of metres
@@ -685,7 +744,8 @@ def write_precull(booboo, path):
 
 def process_tile(task):
     """Bake one tile of TILE x TILE cells. Returns per-cell blobs."""
-    (ti, tj), instances, tex_flags, ground_split, split, overlay, (own_ground, own_walls, extra_walls), reach, *rest = task
+    (ti, tj), instances, tex_flags, ground_split, split, overlay, (own_ground, own_walls, extra_walls, *extra_rest), reach, *rest = task
+    extra_ground = extra_rest[0] if extra_rest else ()
     wet_keys = rest[0] if rest else frozenset()   # wet_textures(): their non-reflecting submeshes' batches get F_DRY
     coarse = collections.defaultdict(set)   # (cell, key): the pieces cut coarser than split (stitch)
     near = collections.defaultdict(lambda: collections.defaultdict(list))
@@ -694,7 +754,7 @@ def process_tile(task):
     walls = collections.defaultdict(list)
     # Collision is the game's own (n2world.track_collision), not the drawn
     # geometry: its ground, the walls that always stand and, in an
-    # overlay, the walls of the event's barrier groups.
+    # overlay, the ground and walls of the event's barrier groups.
     def cells_of(poly):
         xs, ys = [p[0] for p in poly], [p[1] for p in poly]
         for ci in range(max(ti * TILE, math.floor(min(xs) / CELL)), min(ti * TILE + TILE - 1, math.floor(max(xs) / CELL)) + 1):
@@ -702,15 +762,20 @@ def process_tile(task):
                 yield ci, cj
     road = collections.defaultdict(list)     # per ground triangle: a road surface (n2world.track_collision)
     terrain = collections.defaultdict(list)  # and its TerrainType
-    for tri, is_road, surface in own_ground:
-        for c in cells_of(tri):
-            ground[c].append(tri)
-            road[c].append(is_road)
-            terrain[c].append(surface)
+    barred = set()           # cells an overlay's barrier walls or ground reach
+    def add_ground(tris, mark_barred=False):
+        for tri, is_road, surface in tris:
+            for c in cells_of(tri):
+                ground[c].append(tri)
+                road[c].append(is_road)
+                terrain[c].append(surface)
+                if mark_barred:
+                    barred.add(c)
+    add_ground(own_ground)
+    add_ground(extra_ground, mark_barred=True)
     for poly in own_walls:
         for c in cells_of(poly):
             walls[c].append(poly)
-    barred = set()           # cells an overlay's barrier walls reach
     for poly in extra_walls:
         for c in cells_of(poly):
             walls[c].append(poly)
@@ -755,9 +820,11 @@ def process_tile(task):
                             inside = min(xs) >= bx and max(xs) <= bx + CELL and min(ys) >= by and max(ys) <= by + CELL
                             pieces = [tuple(tri)] if inside else nw.clip_square(tuple(tri), bx, by, bx + CELL, by + CELL)
                             for piece in pieces:
-                                key = (tex, flags, gate) if gate else (tex, flags)
+                                # Near LOD (<= ~70 m) draws beside local collision, so never hide it on vista jettison
+                                batch_gate = gate & ~ON_VISTA_GATE if lod == 0 else gate
+                                key = (tex, flags, batch_gate) if batch_gate else (tex, flags)
                                 if row is not None:   # by model until its rows are ANDed (precull_batches)
-                                    key = (tex, flags, gate, keys[0])
+                                    key = (tex, flags, batch_gate, keys[0])
                                     g = groups.get(((ci, cj), keys[0]))
                                     groups[((ci, cj), keys[0])] = row if g is None else bytes(a & b for a, b in zip(g, row))
                                 lst = target[(ci, cj)][key]
@@ -1039,8 +1106,11 @@ def main():
             if inst.section in s:
                 moved[eid][t].append(entry)
         return False
+    col_ground, col_walls = nw.track_collision(stream, by_group=True)
+    base_ground = col_ground.pop('', [])
     # the city's panorama sheets, for ON_VISTA_GATE (a closed track bakes its own)
-    support = cv.panorama_support(stream, cw.object_index(stream)) if args.track == 'L4RA' else None
+    vista_visible = nw.drivable_sections(stream.track)[2] if args.track == 'L4RA' else None
+    support = cv.panorama_support(stream, cw.object_index(stream), vista_visible, base_ground) if args.track == 'L4RA' else None
     def tiles_of(insts, barrier, tiles, only=None, route=False):
         for inst in insts:
             x0, y0, x1, y1 = inst.bmin[0], inst.bmin[1], inst.bmax[0], inst.bmax[1]
@@ -1058,7 +1128,7 @@ def main():
                     if only is not None and (ti, tj) not in only:
                         continue
                     gate = instance_gate(inst)
-                    if gate and support and cv.jettison_class(inst.section) and not inst.name.upper().startswith('PAN_') and support(*inst.pos):
+                    if gate and support and cv.jettison_class(inst.section) and not inst.name.upper().startswith('PAN_') and support(*inst.pos, inst.section):
                         gate |= ON_VISTA_GATE
                     entry = (inst.keys, inst.pos, inst.rot, barrier, gate, None if barrier or args.no_precull else inst.precull)
                     if route and not kept(inst, (ti, tj), entry):
@@ -1086,21 +1156,23 @@ def main():
                 for tj in range(math.floor(min(ys) / T), math.floor(max(ys) / T) + 1):
                     out[(ti, tj)].append(item)
         return out
-    col_ground, col_walls = nw.track_collision(stream)
     if args.track != 'L4RA':
-        added = bare_course_ground(args.game, args.track, col_ground, base)
+        added = bare_course_ground(args.game, args.track, base_ground, base)
         if added:
             print(added[0], 'courses:', added[1], 'drawn road triangles as ground where the collision has none', flush=True)
-    own_ground, own_walls = by_tile(col_ground, lambda g: g[0]), by_tile(col_walls.pop('', []))
-    reach = reach_levels(col_ground, args.split) if args.adaptive and col_ground else None
+    own_ground, own_walls = by_tile(base_ground, lambda g: g[0]), by_tile(col_walls.pop('', []))
+    reach = reach_levels(base_ground, args.split) if args.adaptive and base_ground else None
+    group_ground = {name: by_tile(tris, lambda g: g[0]) for name, tris in col_ground.items()}
     group_walls = {name: by_tile(polys) for name, polys in col_walls.items()}
     cw.object_index(stream)       # built once here, before the workers read its cache
     with Pool(args.jobs, initializer=_init,
               initargs=(args.game, args.track, not args.indexed,
                         instance_owners, static_door_owners, not args.no_sheets)) as pool:
-        def bake(tiles, overlay, extra=None):
+        def bake(tiles, overlay, extra=None, extra_ground=None):
             extra = extra or {}
-            tasks = [(t, inst, tex_flags, args.ground_split, args.split, overlay, (own_ground.get(t, []), own_walls.get(t, []), extra.get(t, [])),
+            extra_ground = extra_ground or {}
+            tasks = [(t, inst, tex_flags, args.ground_split, args.split, overlay,
+                      (own_ground.get(t, []), own_walls.get(t, []), extra.get(t, []), extra_ground.get(t, [])),
                       reach_slice(reach, *t) if reach else None, wet_keys)
                      for t, inst in sorted(tiles.items())]
             print(len(tasks), 'tiles', flush=True)
@@ -1134,7 +1206,7 @@ def main():
         # and per career stage BARRIERS_CAREER<n>) reach, drawing the art,
         # colliding with the track's walls and the group's.
         overlays, walled = {}, collections.defaultdict(set)
-        for gname in col_walls:
+        for gname in sorted(set(col_walls) | set(col_ground)):
             eid = gname.rsplit('_', 1)[-1]
             if eid.isdigit() and int(eid) >= 4000:
                 walled[int(eid)].add(gname)
@@ -1157,12 +1229,16 @@ def main():
             for t, entries in moved.get(eid, {}).items():
                 tiles[t].extend(entries)
             extra = collections.defaultdict(list)
-            for gname in walled.get(eid, ()):
-                for t, polys in group_walls[gname].items():
+            extra_ground = collections.defaultdict(list)
+            def collect_group(gmap, dst):
+                for t, items in gmap.items():
                     if corridor is None or t in tiles or corridor(t[0] * CELL * TILE, t[1] * CELL * TILE, (t[0] + 1) * CELL * TILE, (t[1] + 1) * CELL * TILE):
-                        extra[t].extend(polys)
+                        dst[t].extend(items)
                         tiles.setdefault(t, [])
-            ov = bake(tiles, True, extra) if tiles else {}
+            for gname in sorted(walled.get(eid, ())):
+                collect_group(group_walls.get(gname, {}), extra)
+                collect_group(group_ground.get(gname, {}), extra_ground)
+            ov = bake(tiles, True, extra, extra_ground) if tiles else {}
             if not ov:
                 (args.out / f'bar-{eid}.n2cy').unlink(missing_ok=True)
                 continue

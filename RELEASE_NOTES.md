@@ -1,5 +1,41 @@
 # NFSU2 PSP beta — release notes
 
+## 0.4.2 — I Need Speed (Open Beta, December 2026)
+
+EA Trax: *I Need Speed*, Capone.
+
+A new game executable, faster native generator, and updated track/barrier data: update your
+earlier output folder with this generator (same ISO) or generate into a new folder, and install
+the complete `PSP/GAME/NFSU2VIEW` folder (or regenerated `NFSU2-PSP.iso`). Saves move to version 17
+the first time 0.4.2 writes them, and 0.4.1 cannot read them after that: back up `PSP/SAVEDATA` first.
+
+- **Faster, lighter generator (#275):** reads game files directly from your PS2 or Xbox ISO
+  without extracting ~2.7 GB of temporary archives, schedules conversion stages dynamically across
+  idle CPU cores, cuts racing-line worker memory by over 10x, and accelerates conversion with a
+  native Rust library (full 81-step ISO build with all 28 movies now finishes in ~8–9 minutes on
+  Apple Silicon).
+- **Drag racing overhaul (#234, #286, #304):** fixed the Runway 15 invisible wall (#286),
+  Stability Control breaking Drag lane changes (#304), infinite `Handling error 13` pause loops on
+  Bayview Bridge and Tunnel Construction, curve rail tracking, light side-scrapes falsely
+  triggering **Totaled!**, and Drag AI rival physics/avoidance (bringing Tunnel Construction to
+  stable 30 fps on PSP-3000 extended memory).
+- **PSP ISO streaming & high memory (#298):** `.iso` launches now match folder streaming speed
+  (512 KB reads and read-ahead), show a one-time Main Menu notice explaining how to enable extended
+  memory when started in compact mode, and tag `ISO`/`MS0`/`EF0` in the debug overlay.
+- **Visuals, UI & audio (#205, #267, #282, #288, #289, #290, #305):** fixed real-hardware
+  triangular window-reflection glitches, restored tail-light trails (**Options > Video > Light
+  Trails**, *Nitro Only* by default, #267), framed shop notices above UI and EA Trax (#305),
+  darkened/blurred Rachel background on native Load/Save dialogs, race-intro slope grounding and
+  smooth camera, manual-transmission redline audio (#290), and the *I Need Speed* chorus XMB
+  theme audio (#205).
+- **Stability & Career (#252, #254, #257, #260, #268, #280, #283, #287, #293–#295):** fixed
+  PSP-1000 post-race Free Roam freezes (#252), sleep-resume race freeze (#254), Beacon Hill East
+  invisible wall in compact mode (#283), Megalow Parts Stage 2 cap
+  and Return To Stock (#280), Career Garage Visual Rating/profile/World Map/exit prompts, and
+  Outrun rival pursuits. A Free Roam freeze near the waterfront shop is less likely (#268).
+
+The complete list is in [CHANGELOG.md](CHANGELOG.md).
+
 ## 0.4.1 — I Am Weightless (Open Beta, November 2026)
 
 EA Trax: *I Am Weightless*, Septembre.

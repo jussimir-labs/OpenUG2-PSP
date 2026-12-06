@@ -570,6 +570,10 @@ def decode_vag(data, nsamples):
     """PS2 SPU ADPCM (the PS2 disc's banks, PT platform 5 with no codec
     field): 16-byte frames of 28 samples, u8 filter << 4 | shift, u8
     flags, 14 bytes of nibbles low first."""
+    import native_accel
+    res = native_accel.decode_vag(data, nsamples)
+    if res is not None:
+        return res
     out, h1, h2 = [], 0, 0
     for at in range(0, len(data) - 15, 16):
         f0, f1 = VAG_COEF[min(data[at] >> 4, 4)]
@@ -590,6 +594,10 @@ def encode_xa(pcm):
     plays as XA: per 28 samples the filter and shift with the least error.
     The native package's xaencode (tools/xaencode.c) writes the same bytes
     many times faster; without it, the same encoding in Python."""
+    import native_accel
+    res = native_accel.encode_xa(pcm)
+    if res is not None:
+        return res
     exe = native_binary('xaencode')
     if exe:
         data = struct.pack(f'<{len(pcm)}h', *pcm)
@@ -780,8 +788,9 @@ def speech(game, out, jobs=8):
     z = (game / 'ZDIR.BIN').read_bytes()
     entry = [e for e in struct.iter_unpack('<6I', z) if e[0] == game_hash(r'SOUND\SPEECH\UG2_SPEECH.BIG')][0]
     _, arc, sector, _, size, _ = entry
-    with (game / f'ZZDATA{arc}.BIN').open('rb') as src, (out / 'speech.big').open('wb') as dst:
-        src.seek(sector * 2048)
+    zz_path, zz_base, _ = n2source.zzdata_location(game, arc)
+    with zz_path.open('rb') as src, (out / 'speech.big').open('wb') as dst:
+        src.seek(zz_base + sector * 2048)
         left = size
         while left:
             chunk = src.read(min(left, 1 << 22))
@@ -937,6 +946,10 @@ def write_sfx(game, out):
 
 def encode_ima(pcm):
     """decode_ima's blocks from s16 PCM (the predictor and step carried on)."""
+    import native_accel
+    res = native_accel.encode_ima(pcm)
+    if res is not None:
+        return res
     out, pred, idx = bytearray(), pcm[0] if pcm else 0, 0
     for at in range(0, len(pcm), 64):
         out += struct.pack('<hBx', pred, idx)
@@ -1233,9 +1246,7 @@ def music(game, out, jobs=8):
     z = (game / 'ZDIR.BIN').read_bytes()
     entry = [e for e in struct.iter_unpack('<6I', z) if e[0] == game_hash(r'SOUND\PFDATA\MUSICSFX.MUS')][0]
     _, arc, sector, _, size, _ = entry
-    with (game / f'ZZDATA{arc}.BIN').open('rb') as src:
-        src.seek(sector * 2048)
-        data = src.read(size)
+    data = n2source.read_zzdata(game, arc, sector * 2048, size)
     tracks = []
     at = 0
     while at + 8 <= len(data):

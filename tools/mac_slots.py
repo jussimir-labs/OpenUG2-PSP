@@ -92,7 +92,9 @@ def main_checkout():
     return ROOT
 
 
-DIR = Path(os.environ['NFSU2_MAC_SLOTS_DIR']) if os.environ.get('NFSU2_MAC_SLOTS_DIR') else main_checkout() / 'reports/mac-slots'
+DIR = Path(os.environ['NFSU2_MAC_SLOTS_DIR']) if os.environ.get('NFSU2_MAC_SLOTS_DIR') else (
+    ROOT / 'reports/mac-slots' if os.environ.get('NFSU2_MAC_SLOTS', '1') == '0' else main_checkout() / 'reports/mac-slots'
+)
 CORES = float(os.environ.get('NFSU2_MAC_SLOTS_CORES') or os.cpu_count() or 1)
 LIMIT = float(os.environ.get('NFSU2_MAC_CPU_LIMIT', '0.90'))
 GRACE = float(os.environ.get('NFSU2_MAC_SLOT_GRACE', '15'))   # s a newcomer counts on top of the measure

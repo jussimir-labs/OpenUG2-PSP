@@ -17,6 +17,109 @@ lines; please include it when you report a problem. Test builds carry a suffix, 
 
 ## [Unreleased]
 
+## [0.4.2] - 2026-12-06 — I Need Speed
+
+EA Trax: *I Need Speed*, Capone.
+
+A much faster game generator, steadier Drag races, and fixes across the garage, the shops and
+Free Roam from your open beta reports.
+
+A new game executable and new converted game data: update your earlier output folder with the
+0.4.2 generator (same ISO) or generate into a new folder, and install the complete
+`PSP/GAME/NFSU2VIEW` folder (or the new `NFSU2-PSP.iso`). Saves move to version 17 the first time
+0.4.2 writes them, and 0.4.1 cannot read them after that: back up `PSP/SAVEDATA` first.
+
+### Changed
+
+- **Faster, lighter game generator**: Dramatically reduced build time, temporary disk usage, and peak memory when generating the game from your ISO ([#275]):
+  - Reads game data directly from the ISO without extracting ~2.7 GB of temporary archives first.
+  - Dynamically uses idle CPU cores across conversion stages and accelerates decompression, vinyls, city geometry, triangle stripping, audio codecs, and racing-line optimization with a native Rust library.
+  - Cuts racing-line memory usage per worker by more than 10x so multi-core generation completes in minutes instead of tens of minutes.
+
+### Fixed
+
+- Added a darkened, softly blurred version of Rachel's Press START screen behind the native PSP Load/Save/Delete dialogs instead of a flat grey background.
+- Fixed race-intro cars on sloped bridges and ramps sinking their front or rear wheels into the asphalt by sampling all four wheel contacts to match the road pitch and roll, and smoothed race-intro camera ground height continuously (eliminating vertical snaps every 2 m over slopes and barriers).
+- Fixed light side-scrapes and close passes beside traffic or rivals in Drag races falsely triggering **Totaled!**: car-to-car impacts now measure actual normal closing speed (matching wall impacts and the console originals) instead of total parallel speed, so only real head-on, rear-end, or heavy angled collisions wreck a dragster.
+- Fixed Drag race AI rivals bumping into each other, swerving aggressively off the line, or appearing to float: visible Drag rivals now remain under full 4-wheel suspension physics, follow the original console priority/timeout lane-change state machine with speed-proportional steering and launch-apron handling (e.g., **Tunnel Construction** and **Bayview Bridge**), reserve target lanes so two rivals do not merge into the same lane, and use the corrected post-contact evasion direction.
+- Fixed the XMB theme audio (`SND0.AT3`) loop metadata for the *I Need Speed* chorus so it plays reliably on PSP 6.61 XMB alongside the animated icon.
+- Fixed an infinite Pause menu loop (`Handling error 13`) in Drag races such as **Bayview Bridge** and **Tunnel Construction** when grazing barriers or trackside ledges lacking source road-surface polygons.
+- Improved Drag race lane-keeping on curving highways (such as **Tunnel Construction**) by following the continuous world-space lane path instead of piecewise course segments, preventing abrupt steering jerks into curve walls.
+- Improved real-hardware framerate stability in demanding Drag races such as **Tunnel Construction** (now running at stable **30 FPS** on PSP-3000 without visual compromises) by optimizing wet-road GE command lists, streaming ring sweeps, car reflection/coat caching, and Drag AI updates.
+- Added the boot media tag (`ISO`, `MS0`, `EF0`, or `HOST`) next to the version number on the debug overlay so screenshots and bug reports immediately identify `.iso` vs. folder launches.
+- Fixed bright white/grey triangular reflection glitches appearing on car windows (such as the Nissan 350Z's rear glass) and panel edges on real PSP hardware caused by shared CPU data-cache lines between car vertex buffers and update flags.
+- Fixed Drag lane-change steering failing to respond or losing control when **Stability Control** is enabled in Player Options (affecting both D-pad and analog stick across the original physics core and fallback handling). Drag races now preserve normal lane-change steering regardless of the Stability Control setting while keeping Stability Control active outside Drag ([#304]).
+- Shop notices such as *"Not enough cash"*, *"Installed"*, *"Locked"*, and Car Lot status messages now appear in a clear framed banner drawn above shop panels, performance stat bars, Car Lot confirmation dialogs, and the EA Trax music popup across every Career and customization shop ([#305]).
+- Fixed an invisible wall in Airport Runway Drag races (such as Runway 15),
+  where construction-zone road heights from another event leaked into sunken
+  dirt sections and triggered mid-run collisions ([#286]).
+- Fixed an invisible wall across the street in Beacon Hill East when running in
+  compact memory mode. Nearby planters, trees, and other street objects could
+  disappear while the distant skyline backdrop was unloaded, leaving their
+  collision walls invisible ([#283]).
+- Fixed `.iso` (`disc0:`) streaming and high-memory boot on 64 MB PSPs (PSP-2000, PSP-3000, PSP Go, and PSP Street / E1000). ISO launches now use 512 KB chunked world reads, joined loading reads, and boot read-ahead like the `PSP/GAME/NFSU2VIEW` folder instead of falling back to 32 KB reads and host diagnostic defaults. When the ISO starts in the 16 MB compact mode on a 64 MB PSP, the Main Menu now shows a one-time notice explaining how to get the full 39 MB: enable the extra memory option for `NFSU20001` in your custom firmware (**Extra Memory** on ARK, **Force High Memory Layout** on PRO-C), with ISO Cache off, or use the `PSP/GAME/NFSU2VIEW` folder ([#298]).
+
+- Free Roam Outrun rivals now show tail-light trails only when you are close enough to
+  challenge them (and on your challenged opponent during the getaway) instead of leaving
+  trails active on every roaming rival at all times.
+- During a Free Roam Outrun getaway, any other active rival on the street now pursues the
+  current leader instead of ignoring the race and driving away.
+- Restored the orange SUV icon for SUV events on the Free Roam minimap and World Map
+  filter, and restored the original pulse animation to Special Event stars on the
+  minimap.
+- Adjusted impact camera shake to scale amplitude (0.8x) and duration (1.2x) during the second jump/crash slow-motion camera zone, matching the original console behavior.
+- Improved Drag handling and shift physics to match the original game's drivetrain behavior:
+  - Drag races now engage the same yaw-stabilizing damping and rear-grip curve used in Drift when your car slides during high-speed lane changes.
+  - Good and Perfect Shifts (including launches) now engage the clutch faster, boost tire grip, freeze first-gear engine heat during a clean launch, and deliver their half-second power surge directly through the drivetrain and throttle response—including scaling with nitrous—while Over Rev shifts slow clutch engagement.
+
+- Fixed Career Garage -> Car Select missing the Visual Rating gauge and showing
+  non-active garage slots as stock until selected. Highlighted slots now show
+  their Visual Rating, installed visual parts, and modified performance bars
+  while browsing ([#288]).
+- Restored the missing bottom-left profile name and bank animation in the Career
+  Garage ([#289]).
+- Restored missing confirmation prompts when leaving the Career Garage, Car Lot,
+  and customization/performance shops ([#287]).
+- Fixed D-Pad navigation acting on menus and dialogs where only one axis should
+  respond ([#293]).
+- Restored the missing background behind the in-race leaderboard position
+  indicator ([#294]).
+- Added the minimap filter indicator in Career Free Roam when one or more World
+  Map icon categories are filtered ([#295]).
+- Restored vehicle tail-light trails at speed and added **Options > Video > Light Trails** (**Nitro Only** by default so normal driving stays crisp; switch to **On** for full speed blur without nitrous, or **Off**) ([#267]).
+- Added World Map to the Career Garage menu (available from Stage 2 onward) and removed extra non-original text overlays from the garage ([#260]).
+- Fixed Megalow Parts showing Stage 3 upgrades instead of capping at Stage 2, and added Return To Stock with free re-installation of owned performance parts ([#280]).
+- Fixed a car model visual glitch when releasing the Look Back camera ([#282]).
+- Kept menu controls responsive after Dyno Tuning and shop scenes ([#257]).
+- Made a Free Roam freeze near the waterfront shop less likely: city loading now waits while a Career save is being written to the Memory Stick ([#268]).
+- Fixed a freeze/shutdown when starting a race after resuming from PSP sleep mode ([#254]).
+- Fixed rev limiter audio cutting out and the tachometer needle freezing at redline in Manual Transmission: PS2 engine banks without a separate redline loop now keep the engine audible with a rev-limiter stutter while the tachometer needle bounces off redline ([#290]).
+- Fixed Free Roam freezes on PSP-1000 after finishing races or Outrun events. Under
+  tight 32 MiB memory, missing world geometry ahead could trigger back-to-back 8-second
+  streaming holds while race opponent models stayed resident in memory; Free Roam now
+  releases cached race opponent models when leaving an event on PSP-1000, reclaims space
+  when geometry runs out of memory, and avoids consecutive geometry-only stalls when the
+  road collision ahead is already safe ([#252]).
+- Fixed Drag lane changes in the Bayview Bridge curve and descent. The car
+  follows the bend, accepts downhill lane changes, and stays on the upper road
+  when you release steering ([#234]).
+- Career Statistics has its own list icon in the pause menu ([#226]).
+- Drafting works for your car again. Since v0.4.1 brought the original game's handling to
+  your car, tucking in behind a rival still showed DRAFTING and paid its points, but the
+  slipstream no longer cut your air drag, so it never pulled you closer. Your car now takes
+  the slipstream as in the original game, as the rivals always did.
+- Fixed AI opponent collision hitboxes lagging one frame behind their visual models during races. In the frame loop, race AI opponents previously moved after vehicle-to-vehicle collision checks, so their collision boxes sat behind by a full frame's travel while Free Roam traffic and outrun rivals were already up to date ([#292]).
+- Fixed a handling error that could open the pause menu when hitting a locked-area barrier in Free Roam ([#258]).
+- In Career Free Roam with Manual transmission, pressing Down in 1st gear now shifts into Neutral instead of opening Career Statistics or the World Map (allowing Neutral-to-1st rev launches on the default control layouts); pressing Down again while already in Neutral or Reverse still opens Career Statistics or the World Map ([#248]).
+- The Paint Shop now enforces Career paint unlocks instead of showing every paint finish unlocked from Stage 0: Base Paint starts with Gloss available while Metallic, Pearlescent, and undiscovered part paints remain locked until their shops are found ([#248]).
+- Fixed wall and car impact sparks appearing white instead of yellow-orange. Sparks now use the original game's animated spark sheet, wall-scrape glow, and color curves ([#263]).
+- Pulling the handbrake now visibly locks the rear wheels in replays and when using dyno-tuned
+  handling as well, matching live racing under the original game's physics; spinner rims also
+  coast down independently per wheel when a wheel locks up ([#250]).
+- Fixed **Customize Car > Performance** in the main menu showing only Engine, Transmission, Nitrous, and Turbo. All nine performance categories (including ECU, Suspension, Tires, Brakes, and Weight Reduction) now appear in the original order, with locked categories showing their padlock and unlock requirement until earned in Career ([#251]).
+- Fixed shop prices across the Performance Shop, Graphics Shop and Car Specialties to match the original game's data: Performance packages now price only the selected stage's uninstalled parts instead of summing earlier stages (e.g. Turbo Stage 3 is now $8,000 instead of $12,000), returning to Stock/None or removing decals and recoloring an installed vinyl are free, and Side Mirrors (paintable and carbon), Spinners, Custom Gauges, Hydraulics and Doors use their original per-level prices ([#281]).
+- Fixed a crash when finishing a race after long sessions or loaded savestates where recycled thread IDs could run the wrong thread entry point (such as `LapRecord` jumping into `WorldPreread` after its buffer was freed) ([#261]).
+
 ## [0.4.1] - 2026-11-22 — I Am Weightless
 
 EA Trax: *I Am Weightless*, Septembre.
@@ -1364,7 +1467,8 @@ throughout the game were still pending.
 
 - Sponsor-screen and audio-bank ownership problems found in earlier test kits.
 
-[Unreleased]: https://github.com/jussimir-labs/OpenUG2-PSP/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/jussimir-labs/OpenUG2-PSP/compare/v0.4.2...HEAD
+[0.4.2]: https://github.com/jussimir-labs/OpenUG2-PSP/releases/tag/v0.4.2
 [0.4.1]: https://github.com/jussimir-labs/OpenUG2-PSP/releases/tag/v0.4.1
 [0.3.1]: https://github.com/jussimir-labs/OpenUG2-PSP/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/jussimir-labs/OpenUG2-PSP/compare/v0.2.6...v0.3.0
@@ -1586,3 +1690,33 @@ throughout the game were still pending.
 [#226]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/226
 [#217]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/217
 [#218]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/218
+[#234]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/234
+[#248]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/248
+[#258]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/258
+[#267]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/267
+[#287]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/287
+[#288]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/288
+[#289]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/289
+[#292]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/292
+[#293]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/293
+[#294]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/294
+[#295]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/295
+[#263]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/263
+[#250]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/250
+[#252]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/252
+[#251]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/251
+[#281]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/281
+[#261]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/261
+[#254]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/254
+[#257]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/257
+[#260]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/260
+[#268]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/268
+[#280]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/280
+[#282]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/282
+[#286]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/286
+[#283]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/283
+[#290]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/290
+[#298]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/298
+[#275]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/275
+[#304]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/304
+[#305]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/305

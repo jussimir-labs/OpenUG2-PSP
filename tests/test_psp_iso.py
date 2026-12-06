@@ -10,11 +10,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
 import psp_iso as iso
 
 
-def minimal_pbp(path):
-    fields = {b"CATEGORY": b"MG\0", b"DISC_ID": b"TEST00001\0", b"TITLE": b"NFSU2 PSP v0.4.1-rc.21\0"}
+def minimal_pbp(path, memsize=None):
+    fields = {b"CATEGORY": (0x204, b"MG\0"), b"DISC_ID": (0x204, b"TEST00001\0"),
+              b"TITLE": (0x204, b"NFSU2 PSP v0.4.1-rc.21\0")}
+    if memsize is not None:
+        fields[b"MEMSIZE"] = (0x404, struct.pack("<I", memsize))
     table, keys, values = bytearray(), bytearray(), bytearray()
-    for name, value in fields.items():
-        table += struct.pack("<HHIII", len(keys), 0x204, len(value), len(value), len(values))
+    for name, (kind, value) in fields.items():
+        table += struct.pack("<HHIII", len(keys), kind, len(value), len(value), len(values))
         keys += name + b"\0"
         values += value
     key_at = 20 + len(table)
@@ -121,6 +124,28 @@ class PSPISOTest(unittest.TestCase):
             self.assertEqual(len(a), len(b))
             differ = {i // 2048 for i in range(len(a)) if a[i] != b[i]}
             self.assertLessEqual(differ, {16, 18} | set(range(23, 23 + 8)))   # dates, mkisofs's note, record dates
+
+
+    def test_disc_sfo_preserves_memsize(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            g = root / "game"
+            g.mkdir()
+            minimal_pbp(g / "EBOOT.PBP", memsize=1)
+            (g / "city.n2cy").write_bytes(b"city")
+            (g / "title.n2ui").write_bytes(b"title")
+            tree, _ = iso.disc_tree(g)
+            sfo = tree["PSP_GAME"]["PARAM.SFO"]
+            magic, _, keys, data, count = iso.SFO_HEADER.unpack_from(sfo)
+            self.assertEqual(magic, b"\0PSF")
+            parsed = {}
+            for i in range(count):
+                ko, kind, length, _, off = iso.SFO_ENTRY.unpack_from(sfo, iso.SFO_HEADER.size + i * iso.SFO_ENTRY.size)
+                key = sfo[keys + ko:sfo.index(0, keys + ko, data)]
+                parsed[key] = (kind, sfo[data + off:data + off + length])
+            self.assertEqual(parsed[b"CATEGORY"], (0x204, b"UG\0"))
+            self.assertEqual(parsed[b"DISC_ID"], (0x204, iso.DISC_ID))
+            self.assertEqual(parsed[b"MEMSIZE"], (0x404, b"\x01\x00\x00\x00"))
 
 
 if __name__ == "__main__":

@@ -36,15 +36,16 @@ class Stream:
             kind, offset, size = struct.unpack_from('<3I', r, 0x10)
             if kind == 1:
                 self.sections[name] = (offset, size)
+        import n2source
         z = (game / 'ZDIR.BIN').read_bytes()
         entries = [e for e in struct.iter_unpack('<6I', z) if e[0] == game_hash(f'TRACKS/STREAM{track}.BUN')]
         if len(entries) < 1:
             raise ValueError('stream file missing')
         _, archive, sector, _, size, _ = entries[0]
-        self.base, self.size = sector * 2048, size
-        self.path = game / f'ZZDATA{archive}.BIN'
-        if self.base + size > self.path.stat().st_size:
+        self.path, zz_base, zz_total = n2source.zzdata_location(game, archive)
+        if sector * 2048 + size > zz_total:
             raise ValueError('stream outside archive')
+        self.base, self.size = zz_base + sector * 2048, size
         self.cache = {}
 
     def section(self, name):
@@ -381,10 +382,12 @@ def barrier_groups(track_bun):
     return [data[at+9:at+32].split(b'\0')[0].decode('ascii', 'replace') for at in range(0, len(data) - 31, 32)]
 
 
-def track_collision(stream):
+def track_collision(stream, by_group=False):
     """Every section's collision polygons, once each (neighbouring sections
     repeat the polygons they share): ([(ground triangle, road, terrain)], {barrier
-    group name: wall polygons}); the walls that always stand are under ''.
+    group name: wall polygons}); with by_group=True, ground is also keyed
+    by barrier group name ({group: [...]}) and steep walls share the
+    polygon's group key; the ground and walls that always stand are under ''.
     Ground: the polygons that are not walls, face up and slope less than
     ~63 deg; steeper ones (kerb faces) go with the walls, where the
     collision grid keeps only what stands 0.5 m above the ground. The ones
@@ -397,14 +400,14 @@ def track_collision(stream):
     polygon's surface byte, the game's TerrainType (1 ROAD, 8 DIRT, 11
     COBBLESTONE, 15 GRASS, 16 SIDEWALK...: Speed.elf's TerrainTypeInfoTable)."""
     names = barrier_groups(stream.track)
-    seen, ground, walls = set(), [], {}
+    seen, ground, walls = set(), {} if by_group else [], {}
     for name in stream.sections:
         for group, flags, surface, v in section_collision(stream.section(name)):
             if (group, v) in seen:
                 continue
             seen.add((group, v))
+            key = names[group] if 0 < group < len(names) else ''
             if flags & 2:
-                key = names[group] if 0 < group < len(names) else ''
                 walls.setdefault(key, []).append(v)
                 continue
             for tri in ((v[0], v[1], v[2]), (v[0], v[2], v[3])):
@@ -416,9 +419,13 @@ def track_collision(stream):
                     continue
                 if abs(nz) / length >= .45:
                     if nz > 0:
-                        ground.append((tri, not flags & 8, surface))
+                        item = (tri, not flags & 8, surface)
+                        if by_group:
+                            ground.setdefault(key, []).append(item)
+                        else:
+                            ground.append(item)
                 else:
-                    walls.setdefault('', []).append(tri)
+                    walls.setdefault(key if by_group else '', []).append(tri)
         stream.cache.clear()
     return ground, walls
 

@@ -291,8 +291,7 @@ def optimise_tph(city, pts, circuit, kappa_max=1 / 8.0, step=6.0, iters=10, trus
     try:
         stage('import-numerical-libraries')
         import numpy as np
-        import trajectory_planning_helpers as tph
-        import min_curv   # their opt_min_curv without the dense products by selections and diagonals: the same alpha
+        import min_curv   # sparse spline + minimum-curvature QP solver
     except ImportError:
         return None
     coarse = resample(pts, circuit, step)
@@ -301,12 +300,12 @@ def optimise_tph(city, pts, circuit, kappa_max=1 / 8.0, step=6.0, iters=10, trus
 
     def splines(Q):
         if circuit:
-            _, _, A, nv = tph.calc_splines.calc_splines(path=np.vstack([Q, Q[:1]]))
+            _, _, A, nv = min_curv.calc_splines_sparse(path=np.vstack([Q, Q[:1]]))
             return A, nv, None, None
         def head(a, b):   # tph heading: 0 = north (+Y), counter-clockwise
             return math.atan2(-(b[0] - a[0]), b[1] - a[1])
         ps, pe = head(Q[0], Q[1]), head(Q[-2], Q[-1])
-        _, _, A, nv = tph.calc_splines.calc_splines(path=Q, psi_s=ps, psi_e=pe)
+        _, _, A, nv = min_curv.calc_splines_sparse(path=Q, psi_s=ps, psi_e=pe)
         if len(nv) == len(Q) - 1:                   # open path: one normal per spline; the end takes the last
             nv = np.vstack([nv, nv[-1:]])
         return A, nv, ps, pe
@@ -606,9 +605,14 @@ def build_in(city_path, course):
         return build(course, city.with_overlay(Path(city_path).parent / f"bar-{course['id']}.n2cy"))
 
 
-def line_workers(requested, available_bytes):
+def line_workers(requested, available_bytes, *, native=False):
     if available_bytes is None:
         return requested
+    if native:
+        # Pure-Rust banded IPM uses ~150 MiB per worker instead of 2.5 GiB.
+        worker_budget = 384 * 1024**2
+        reserve = 1024**3
+        return min(requested, max(1, (available_bytes - reserve) // worker_budget))
     # A long course measured 2.13 GiB for one worker and the pool parent.
     # Budget 2.5 GiB per worker and leave 2 GiB of available memory for
     # the OS and the other conversion steps. A single course can still run.
@@ -650,7 +654,12 @@ def main():
     build_one = functools.partial(mac_slots.call, 'racing_line', build_in, str(args.out / 'city.n2cy'))
     done = {}
     available = memory()['available_bytes']
-    workers = line_workers(args.jobs, available)
+    try:
+        import native_accel
+        use_native = native_accel.available()
+    except ImportError:
+        use_native = False
+    workers = line_workers(args.jobs, available, native=use_native)
     if workers < args.jobs:
         print(f"Racing lines: using {workers} of {args.jobs} requested workers "
               f"with {available / 1024**3:.1f} GiB of available memory", flush=True)

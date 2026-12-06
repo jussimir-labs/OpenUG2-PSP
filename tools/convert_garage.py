@@ -130,7 +130,7 @@ DECAL_SLOTS = ((4, 8), (1, 0), (1, 0), (6, 0), (6, 0), (1, 2), (1, 2))   # per z
 
 def car_options(game, car):
     """{category: [option names]} this port offers for the car."""
-    names = [p.name for p in parts(archived(game, f'CARS/{car}/GEOMETRY.BIN'))]
+    names = [p.name for p in cc.cached_parts(game, f'CARS/{car}/GEOMETRY.BIN')]
     have = lambda owner, what: any(n.startswith(f'{car}_{owner}_') and cc.slot_of(n[len(car) + len(owner) + 2:]) == what
                                    for n in names)
     # every kit's pieces, the hoods and the lights (the first ones in the
@@ -138,16 +138,16 @@ def car_options(game, car):
     kit = lambda what: [f'KIT{k:02d}' for k in range(1, 30) if have(f'KIT{k:02d}', what)]
     hoods = [f'STYLE{k:02d}' for k in range(1, 30) if any(n.startswith(f'{car}_STYLE{k:02d}_HOOD') for n in names)]
     spoilers = [f'SPOILER_STYLE{k:02d}' for k in range(1, 41)]   # the 40 of CARS/SPOILER (the first 10 those of before)
-    roof = sorted({lod_family(p.name) for p in parts(archived(game, 'CARS/ROOF/GEOMETRY.BIN'))
+    roof = sorted({lod_family(p.name) for p in cc.cached_parts(game, 'CARS/ROOF/GEOMETRY.BIN')
                    if not lod_family(p.name).endswith('_CF')},
                   key=lambda f: (int(re.search(r'STYLE(\d+)', f).group(1)), f))   # STYLEnn, its DUAL and OFFSET
-    exhaust = sorted({lod_family(p.name) for p in parts(archived(game, 'CARS/EXHAUST/GEOMETRY.BIN'))})
+    exhaust = sorted({lod_family(p.name) for p in cc.cached_parts(game, 'CARS/EXHAUST/GEOMETRY.BIN')})
     if not any(n.startswith(f'{car}_KIT00_EXHAUST') for n in names):   # no tips of its own: nowhere to put the shop's
         exhaust = []
     rims, tyre = [], tyre_inches(game, car)
     for brand in RIM_BRANDS:
         sized = []
-        for f in {lod_family(p.name) for p in parts(archived(game, f'CARS/WHEELS/GEOMETRY_{brand}.BIN'))}:
+        for f in {lod_family(p.name) for p in cc.cached_parts(game, f'CARS/WHEELS/GEOMETRY_{brand}.BIN')}:
             m = re.fullmatch(rf'{brand}_STYLE\d+_(\d+)_(\d+)', f)
             if m and int(m[1]) in RIM_INNER:   # the nearest tyre, then the rim's order, then the first style
                 sized.append((abs(int(m[2]) - tyre), RIM_INNER.index(int(m[1])), f))
@@ -221,7 +221,7 @@ def pipe_packs(game, car, opts, done):
     them there under every kit (beta #51). One entry for both levels."""
     if not opts['exhaust']:   # no tips of its own (the Hummer's)
         return {}
-    every = list(parts(archived(game, f'CARS/{car}/GEOMETRY.BIN'), lambda n: n.startswith(car + '_')))
+    every = list(cc.car_parts(game, car))
     on = lambda preset: cc.exhaust_marks([p for c in cc.choose_car_parts(every, car, dict(preset, car=car)).values() for p in c])
     stock = on({})
     if not stock:
@@ -276,7 +276,7 @@ def option_blobs(game, car, cat, name, lod):
 
 def decal_pack(game, car, out):
     """The car's decal places (see the module doc): the zones found, as bits."""
-    every = list(parts(archived(game, f'CARS/{car}/GEOMETRY.BIN'), lambda n: n.startswith(car + '_')))
+    every = list(cc.car_parts(game, car))
     meshes, zones = [], 0
     for wide in range(8):   # the stock body's places, then each wide body kit's (doors and quarters)
         head = f'{car}_DECAL_' if not wide else f'{car}_WIDE{wide}_DECAL_'
@@ -428,7 +428,7 @@ def neon_tubes(game, out, cars):
     blob = bytearray()
     for car in cars:
         marks, under = {}, {}
-        for p in parts(archived(game, f'CARS/{car}/GEOMETRY.BIN'), lambda n: n.startswith(car + '_')):
+        for p in cc.car_parts(game, car):
             for k, m in p.sockets.items():
                 marks.setdefault(k, m[12:15])
             for part, _ in UNDER_MARKERS:

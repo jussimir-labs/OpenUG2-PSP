@@ -71,6 +71,14 @@ def read_pbp(path):
 
 
 def disc_sfo(raw):
+    """Rewrite EBOOT PARAM.SFO for UMD/ISO launch while preserving MEMSIZE=1.
+
+    Note: PRO-C only checks MEMSIZE when sceKernelInitFileName() ends in .PBP
+    (mediasync_patch.c: is_pbp), and ARK only checks it for MS/EF homebrew
+    apitypes (0x141/0x152). On 64 MB PSP models running an ISO, players must
+    enable Force High Memory Layout (PRO-C) / Extra Memory (ARK) with ISO/UMD
+    Cache disabled, or launch PSP/GAME/NFSU2VIEW directly.
+    """
     sfo = bytearray(raw)
     magic, _, keys, data, count = SFO_HEADER.unpack_from(sfo)
     if magic != b"\0PSF" or not SFO_HEADER.size + count * SFO_ENTRY.size <= keys <= data <= len(sfo):

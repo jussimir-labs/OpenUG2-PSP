@@ -214,7 +214,9 @@ def hud_package(game, name='HUD_SingleRace.fng', bundle='GLOBAL/INGAMERACE.BUN')
 # is online, cop chase, showcase and tutorial furniture.
 GROUPS = {
     'tach': 0x5164d4ea,         # tachometer, speed, gear, nitrous
-    'position': 0xe8434eb4,     # "1st / 4"
+    # Position group ("1st / 4") and sibling PositionBacking at root
+    # (3rdperson_BoxCorner.tga, RacePosition::RacePosition; issue #294)
+    'position': (0xe8434eb4, 0x411301e3),
     'laps': 0x70f90bd4,         # "Laps 1/2"
     'time': 0x54be67bc,         # race time box
     'board': 0x5ed609a1,        # four-row standings
@@ -292,13 +294,16 @@ FREE_GROUPS = {
 }
 # Groups numbered after FREE_GROUPS (main.c: FEHUD_HURRY 26), in the mode
 # HUDs that have them: "Hurry!" and the drift's time left (HUD_Drift)
-LATE_GROUPS = ('hurry', 'showcase')
+LATE_GROUPS = ('hurry', 'showcase', 'filter')
 # 'showcase': the group of Show_case_backing (0x9a4e84a9, black at alpha 109,
 # 249.6 x 32), which PickedUpBankIndicator and ShowcaseCountdown both
 # register: the dark strip behind the bank and behind the challenge's clock
 # (beta issue 182). Its texts ("Time:", the clock, "Preview") come along;
 # main.c hides them.
-FREE_EXTRA = {'showcase': 0x30d59b88}
+# 'filter': Minimap_Filter_Group (0xd80c97e1, Filter_backing + green
+# Filter_Light + 'Filter' text), shown in Career Free Roam whenever any
+# World Map category filter is active (issue 295).
+FREE_EXTRA = {'showcase': 0x30d59b88, 'filter': 0xd80c97e1}
 # roots that their scripts place away from their package position, by the
 # anchor of where they play: Cash_Bank's Cash_Animate at x 283, under the
 # balance in a right-edge group (x 0 in the package)
@@ -309,8 +314,8 @@ ANCHOR = {0x192f96d9: 2}
 # drift's word and points over the car, "Too Slow!"
 DRIFT_GROUPS = {
     'tach': (0x5164d4ea, 0xb78d9f),   # ... and the slip angle's backing
-    'position': (0xe8434eb4,),
-    'laps': (0x8b7e6ea1, 0x57f0e3a5, 0xf2685238, 0xa86c3c9b, 0x411301e3),
+    'position': (0xe8434eb4, 0x411301e3),   # PositionBacking belongs to RacePosition, not LapCounter
+    'laps': (0x8b7e6ea1, 0x57f0e3a5, 0xf2685238, 0xa86c3c9b),
     'time': (0x54be67bc, 0xb91e1000),
     'board': (0x5ed609a1,),
     'map_mask': (0x40cdc515,),
@@ -614,7 +619,12 @@ TACH_SCALES = (7500, 8500, 9500, 10500)
 TACH_REDLINES = tuple(range(5500, 9001, 500))
 
 
-FX = (('SFX_SMOKE_B_CS', 2, False), ('SPARK', 1, False), ('SFX_FIREB', 2, True))   # smoke, sparks, flames (psp-viewer/fx.h's order)
+FX = (
+    ('SFX_SMOKE_B_CS', 2, 'alpha2', (32, 32)),   # smoke (FX_SMOKE)
+    ('XE_SPARKSA', 1, 'raw255', (128, 64)),      # 4x2 animated spark sheet (FX_SPARK)
+    ('SFX_FIREB', 2, 'added', (32, 32)),         # nitrous flames (FX_FLAME)
+    ('HEADLIGHTGLOW', 1, 'raw255', (64, 64)),    # impact/scrape glow (FX_SPARK_GLOW)
+)
 
 
 def rain_textures(src, path):
@@ -636,27 +646,34 @@ def rain_textures(src, path):
 
 
 def fx_textures(src, path):
-    """fx.n2tx: the game's particle art (GLOBAL\\INGAMECOMMON.LZC) for the
-    car's smoke, sparks and nitrous flames: a cell of each atlas (2 x 2 for
-    the smoke and flames), 32 x 32. 'N2FX', u32 version 1, u32 textures, u32
-    size; textures x size x size u32 (the PSP's ABGR). The smoke's alpha is
-    the PS2's (0x80 full); the flames' black is their alpha (added)."""
+    """fx.n2tx: the game's particle art (GLOBAL\\INGAMECOMMON.LZC and
+    GLOBAL\\GLOBALB.LZC) for the car's smoke (SFX_SMOKE_B_CS, 32 x 32),
+    animated 4 x 2 spark sheet (XE_SPARKSA, 128 x 64), nitrous flames
+    (SFX_FIREB, 32 x 32) and wall/impact glow (HEADLIGHTGLOW, 64 x 64).
+    'N2FX', u32 version 2, u32 textures, u32 pad; textures x (u16 w, u16 h);
+    then each texture's w x h u32 (the PSP's ABGR)."""
     import numpy as np
     from PIL import Image
-    size, blob = 32, bytearray()
-    for name, cells, added in FX:
+    dims, blob = bytearray(), bytearray()
+    for name, cells, mode, (w, h) in FX:
         t = src.image(0, name + '.tga')
         a = np.frombuffer(bytes(t.rgba()), np.uint8).reshape(t.h, t.w, 4).astype(float)
-        a = a[:t.h // cells, :t.w // cells]
-        if added:   # black is nothing: its brightness the alpha, the colour at full
+        if cells > 1:
+            a = a[:t.h // cells, :t.w // cells]
+        if mode == 'added':   # black is nothing: its brightness the alpha, the colour at full
             m = a[..., :3].max(axis=2)
             a[..., :3] = a[..., :3] * (255 / np.maximum(m, 1))[..., None]
             a[..., 3] = m
-        elif name.endswith('_CS'):
+        elif mode == 'alpha2':
             a[..., 3] = np.minimum(255, a[..., 3] * 2)
-        im = Image.fromarray(a.clip(0, 255).astype(np.uint8), 'RGBA').resize((size, size), Image.LANCZOS)
+        else:   # additive black-keyed RGB with solid alpha (PS2/Xbox AcidFX blend=2)
+            a[..., 3] = 255.0
+        im = Image.fromarray(a.clip(0, 255).astype(np.uint8), 'RGBA')
+        if im.size != (w, h):
+            im = im.resize((w, h), Image.LANCZOS)
+        dims += struct.pack('<2H', w, h)
         blob += im.tobytes()   # R, G, B, A bytes: the PSP's 8888 as is
-    path.write_bytes(struct.pack('<4s3I', b'N2FX', 1, len(FX), size) + blob)
+    path.write_bytes(struct.pack('<4s3I', b'N2FX', 2, len(FX), 0) + dims + blob)
     return len(FX)
 
 
@@ -1211,7 +1228,7 @@ SCREENS = [('pause.n2ui', 'UI_pause.fng', 'GLOBAL/INGAMECOMMON.LZC', PAUSE_ICONS
            ('replay.n2ui', 'UI_ReplayControl.fng', 'GLOBAL/INGAMECOMMON.LZC', ()),   # the replay's control bar
            ('postrace.n2ui', 'UI_postrace.fng', 'GLOBAL/INGAMERACE.BUN',   # Post Race (the quick race's, after the results)
             ('INGAME_ICON_RESTART_RAC.tga', 'INGAME_ICON_STATS.tga', 'INGAME_ICON_REPLAY.tga', 'INGAME_ICON_QUIT_TO_FE.tga',
-             'INGAME_ICON_RESUME_RACE.tga', 'INGAME_ICON_EXPLORE.tga')),   # the career's Next Race and Return to Explore Mode (PostRaceMenu::SetupRace)
+             'INGAME_ICON_RESUME_RACE.tga', 'INGAME_ICON_EXPLORE.tga', 'INGAME_ICON_WORLD_MAP.tga')),   # the career's Next Race, Return to Explore Mode and Return to World Map (PostRaceMenu::SetupRace)
            ('main.n2ui', 'UI_Main.fng', 'FRONTEND/FRONTB.LZC',
             ('MAIN_ICON_CAREER', 'MAIN_ICON_QUICK_RACE', 'MAIN_ICON_OPTIONS', 'MAIN_ICON_CUSTOMIZE_CAR', 'MAIN_ICON_PROFILE_MANAG')),
            # beta #136: Career's own menu (UIStartCareer: Resume Career, Start New Career, Load Game)
@@ -1229,8 +1246,9 @@ SCREENS = [('pause.n2ui', 'UI_pause.fng', 'GLOBAL/INGAMECOMMON.LZC', PAUSE_ICONS
            ('qrcar.n2ui', 'UI_QRCarSelect.fng', 'FRONTEND/FRONTB.LZC', 'LOGOS'),
            ('qropts.n2ui', 'UI_QRTrackOptions.fng', 'FRONTEND/FRONTB.LZC', ()),   # Quick Race Game Options
            ('crib.n2ui', 'UI_CareerCrib.fng', 'FRONTEND/FRONTB.LZC',
-            ('CRIB_ICON_RESUME_CAREER', 'CRIB_ICON_CAR_SELECT', 'CRIB_ICON_CHANGE_PARTS', 'CRIB_ICON_SWITCH_PERFOR',
-             'CRIB_ICON_SAVE_LOAD', 'CRIB_ICON_MAIN_MENU')),
+            ('CRIB_ICON_RESUME_CAREER', 'CRIB_ICON_WORLD_MAP', 'CRIB_ICON_CAR_SELECT', 'CRIB_ICON_CHANGE_PARTS',
+             'CRIB_ICON_TEST_TRACK', 'CRIB_ICON_SWITCH_PERFOR', 'CRIB_ICON_SAVE_LOAD', 'CRIB_ICON_MAIN_MENU')),
+           ('cribmap.n2ui', 'UI_CareerWorldMap.fng', 'FRONTEND/FRONTB.LZC', ('EVENTMAP',)),   # the garage's World Map (CribWorldMapScreen)
            ('carlot.n2ui', 'UI_CareerCarLot.fng', 'FRONTEND/FRONTB.LZC', 'LOGOS'),
            ('customize.n2ui', 'UI_ChooseCustomizeCategory.fng', 'FRONTEND/FRONTB.LZC', CUSTOMIZE_ICONS + PAINT_PART_ICONS),
            ('perfcat.n2ui', 'UI_ChoosePerformanceCategory.fng', 'FRONTEND/FRONTB.LZC', PERF_ICONS),
@@ -1270,7 +1288,7 @@ SCREENS = [('pause.n2ui', 'UI_pause.fng', 'GLOBAL/INGAMECOMMON.LZC', PAUSE_ICONS
            ('statusd.n2ui', 'UI_Status_DVD.fng', 'GLOBAL/GLOBALB.LZC', ('MINIMAP_ICON_TICK',)),   # the stage's DVD covers
            # the street's world map (Left on the pad): the categories, the GPS
            ('igmap.n2ui', 'UI_InGame_WorldMap.fng', 'GLOBAL/GLOBALB.LZC',
-            ('MINIMAP_ICON_TICK', 'MINIMAP_ICON_CIRCUIT', 'MINIMAP_ICON_SAFE_HOUSE', 'MINIMAP_GPS_SELECTOR')),
+            ('MINIMAP_ICON_TICK', 'MINIMAP_ICON_CROSS', 'MINIMAP_ICON_CIRCUIT', 'MINIMAP_ICON_SAFE_HOUSE', 'MINIMAP_GPS_SELECTOR')),
            ('sponsor.n2ui', 'UI_Sponsorship_new.fng', 'GLOBAL/INGAMERACE.BUN', 'SPONSOR_ICONS'),   # the sponsors' logos (DECAL_ICON_<NAME>: uiSponsorsMain)
            ('sms.n2ui', 'UI_SMS_Mailbox.fng', 'GLOBAL/INGAMECOMMON.LZC', ('ENGAGE_SMS_READ_MESSAGE',)),   # a read message's open envelope (SMSMailboxViewer::SyncCurrentButton)
            ('title.n2ui', 'UG_LS_Splash.fng', 'FRONTEND/FRONTB.LZC', ()),     # the title screen (its "Press START" text is the game's)
@@ -1400,9 +1418,7 @@ def credits_text(game, path):
     a line each, Latin-1."""
     z = (game / 'ZDIR.BIN').read_bytes()
     e = next(e for e in struct.iter_unpack('<6I', z) if e[0] == CREDITS_KEY)
-    with (game / f'ZZDATA{e[1]}.BIN').open('rb') as f:
-        f.seek(e[2] * 2048)
-        text = f.read(e[4]).decode('utf-16')
+    text = n2source.read_zzdata(game, e[1], e[2] * 2048, e[4]).decode('utf-16')
     lines = [l.rstrip() for l in text.splitlines()]
     path.write_bytes('\n'.join(lines).encode('latin-1', 'replace') + b'\n')
     return len(lines)
@@ -1615,7 +1631,8 @@ def main():
     # the city's events and the closed tracks' (drag, drift, Street X, URL)
     ids = [struct.unpack_from('<H', d, 0)[0] for f in [args.out / 'races.n2rc', *sorted(args.out.glob('races-L4R?.n2rc'))]
            for d in event_records(f)]
-    print('maps.n2tx', track_maps(args.game, ids, table, args.out / 'maps.n2tx', args.jobs), 'track maps')
+    map_ids = ids + [t for t in (4000, 4500, 4501, 4502, 4503, 4504) if t not in ids]   # StageMapInfoTable: region maps for UI_CareerWorldMap
+    print('maps.n2tx', track_maps(args.game, map_ids, table, args.out / 'maps.n2tx', args.jobs), 'track maps')
     print('minimaps.n2mm', minimaps(args.game, ids, args.out / 'minimaps.n2mm'), 'maps, bytes')
     career_lang = args.out / 'career-lang.json'   # convert_career's (it runs before)
     for code, language in LANGUAGES.items():   # English: the screens' own texts

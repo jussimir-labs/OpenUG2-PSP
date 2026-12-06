@@ -82,5 +82,80 @@ class Source:
                 bad.append(rel)
         return bad
 
+    def prepare_direct(self, iso, dest, say):
+        """Verify all expected files directly from the Xbox ISO without
+        extracting multi-GB ZZDATA archives to disk."""
+        iso = Path(iso).resolve()
+        try:
+            image = Xiso(str(iso))
+        except XisoError as e:
+            raise SourceError(f'{iso.name} is not an Xbox disc image ({e}).')
+        with image:
+            entries = list(image.walk())
+            iso_size = iso.stat().st_size
+            by_rel = {}
+            for directory, entry in entries:
+                rel = Path(directory) / entry.name
+                if rel.is_absolute() or '..' in rel.parts:
+                    raise SourceError(f'unsafe ISO path: {rel}')
+                if entry.sector * 2048 + entry.size + image.base > iso_size:
+                    raise SourceError(f'{rel} extends past the end of the ISO: incomplete image.')
+                by_rel[rel.as_posix()] = entry
+            by_upper = {k.upper(): (k, v) for k, v in by_rel.items()}
+            dest.mkdir(parents=True, exist_ok=True)
+            keep_on_disk = {'DEFAULT.XBE', 'NFSUNDER/ZDIR.BIN'}
+            zz_map = {}
+            bad = []
+            done = 0
+            with iso.open('rb') as raw:
+                for rel, (exp_size, exp_digest) in sorted(self.expected.items()):
+                    entry = by_rel.get(rel)
+                    if entry is None:
+                        u = by_upper.get(rel.upper())
+                        entry = u[1] if u else None
+                    if entry is None or entry.size != exp_size:
+                        bad.append(rel)
+                        continue
+                    off = image.base + entry.sector * 2048
+                    up = rel.upper()
+                    h = hashlib.sha256()
+                    if up in keep_on_disk:
+                        out = dest / rel
+                        out.parent.mkdir(parents=True, exist_ok=True)
+                        raw.seek(off)
+                        with out.open('wb') as dst:
+                            left = entry.size
+                            while left:
+                                chunk = raw.read(min(left, 8 << 20))
+                                if not chunk:
+                                    raise SourceError(f'{rel}: short ISO read')
+                                dst.write(chunk)
+                                h.update(chunk)
+                                left -= len(chunk)
+                    else:
+                        raw.seek(off)
+                        left = entry.size
+                        while left:
+                            chunk = raw.read(min(left, 8 << 20))
+                            if not chunk:
+                                raise SourceError(f'{rel}: short ISO read')
+                            h.update(chunk)
+                            left -= len(chunk)
+                        if up.startswith('NFSUNDER/ZZDATA') and up.endswith('.BIN'):
+                            zz_map[Path(rel).name.upper()] = [off, entry.size]
+                    if h.hexdigest() != exp_digest:
+                        bad.append(rel)
+                    done += entry.size
+            for rel_str, entry in by_rel.items():
+                up = rel_str.upper()
+                if up.startswith('NFSUNDER/ZZDATA') and up.endswith('.BIN'):
+                    zz_map.setdefault(Path(rel_str).name.upper(), [image.base + entry.sector * 2048, entry.size])
+            map_path = dest / 'NFSUNDER/.iso-map.json'
+            map_path.parent.mkdir(parents=True, exist_ok=True)
+            map_path.write_text(json.dumps({'schema': 1, 'iso': str(iso), 'files': zz_map}, indent=1) + '\n',
+                                encoding='utf-8')
+            say(f'  direct ISO mode: verified {len(self.expected)} files ({done / 2**30:.1f} GB) without extracting ZZDATA.')
+            return bad
+
     def game_root(self, dest):
         return dest / 'NFSUNDER'

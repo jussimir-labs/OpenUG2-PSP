@@ -336,6 +336,22 @@ def setup_work(work, cjpegli):
             shutil.rmtree(work / d)
         shutil.copytree(HERE / d, work / d, ignore=shutil.ignore_patterns('__pycache__', '*.pyc'))
     (work / 'dist/PSP/GAME/NFSU2VIEW').mkdir(parents=True, exist_ok=True)
+    # Stage the optional Rust accelerator library so copied tools/ find it under work/.tools/bin.
+    accel_name = (
+        'libnfsu2_accel.dylib' if sys.platform == 'darwin'
+        else ('nfsu2_accel.dll' if os.name == 'nt' else 'libnfsu2_accel.so')
+    )
+    accel_dirs = []
+    if os.environ.get('NFSU2_BUNDLE_ROOT'):
+        accel_dirs.append(Path(os.environ['NFSU2_BUNDLE_ROOT']) / 'runtime/bin')
+    accel_dirs.extend([HERE / '.tools/bin', HERE / 'native/target/release', HERE / 'native/target/debug'])
+    for src_dir in accel_dirs:
+        src = src_dir / accel_name
+        if src.is_file():
+            dst = work / '.tools/bin' / accel_name
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(src, dst)
+            break
     if cjpegli:
         dest = work / '.tools/jpegli/build/tools/cjpegli'
         dest.parent.mkdir(parents=True, exist_ok=True)
@@ -530,15 +546,23 @@ def graph_for(todo, source):
     return step_graph.Graph(nodes, [name for name, _, _ in todo])
 
 
+_FREE_MEM_CACHE = (0.0, None)
+
+
 def free_memory_gb():
-    """The memory free for another step, None where unknown."""
+    """The memory free for another step, None where unknown (cached 2 s)."""
+    global _FREE_MEM_CACHE
+    now = time.monotonic()
+    if now - _FREE_MEM_CACHE[0] < 2.0:
+        return _FREE_MEM_CACHE[1]
+    val = None
     try:
         if sys.platform == 'darwin':
             text = subprocess.run(['vm_stat'], capture_output=True, text=True, timeout=5).stdout
             page = int(text.split('page size of ')[1].split()[0])
             pages = {k.strip(): int(v.strip().rstrip('.')) for k, v in (l.split(':', 1) for l in text.splitlines()[1:] if ':' in l)}
-            return (pages.get('Pages free', 0) + pages.get('Pages inactive', 0) + pages.get('Pages purgeable', 0)) * page / 1e9
-        if os.name == 'nt':
+            val = (pages.get('Pages free', 0) + pages.get('Pages inactive', 0) + pages.get('Pages purgeable', 0)) * page / 1e9
+        elif os.name == 'nt':
             import ctypes
 
             class Status(ctypes.Structure):
@@ -549,12 +573,15 @@ def free_memory_gb():
             st = Status()
             st.dwLength = ctypes.sizeof(Status)
             ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(st))
-            return st.ullAvailPhys / 1e9
-        with open('/proc/meminfo') as f:
-            info = {l.split(':')[0]: int(l.split()[1]) for l in f}
-        return info.get('MemAvailable', 0) * 1024 / 1e9
+            val = st.ullAvailPhys / 1e9
+        else:
+            with open('/proc/meminfo') as f:
+                info = {l.split(':')[0]: int(l.split()[1]) for l in f}
+            val = info.get('MemAvailable', 0) * 1024 / 1e9
     except Exception:
-        return None
+        val = None
+    _FREE_MEM_CACHE = (now, val)
+    return val
 
 
 MIN_FREE_GB = 1.5    # another step starts only with this much memory free (one runs anyway)
@@ -586,9 +613,12 @@ def run_steps(todo, graph, jobs, finished, run_one):
     running, errors, times = {}, [], {}
     started = len(done)
 
-    def work(i):
+    import inspect
+    takes_workers = len(inspect.signature(run_one).parameters) >= 2
+
+    def work(i, granted):
         try:
-            times[i] = run_one(i)
+            times[i] = run_one(i, granted) if takes_workers else run_one(i)
         except BaseException as e:
             errors.append((i, e))
         with lock:
@@ -601,18 +631,33 @@ def run_steps(todo, graph, jobs, finished, run_one):
         while pending or running:
             if not errors:
                 ready = sorted((i for i in pending if preds[i] <= done), key=lambda i: (-rank[i], i))
-                for i in ready:
+                for idx_pos, i in enumerate(ready):
+                    used = sum(running.values())
+                    avail = jobs - used
                     if running:
-                        if sum(running.values()) + weight[i] > jobs:
-                            break
+                        if weight[i] > avail:
+                            continue
                         free = free_memory_gb()
                         if free is not None and free < MIN_FREE_GB:
                             break
+                    # Grant extra idle cores to a POOLED step when no other ready
+                    # step can run alongside it, avoiding 50% idle CPU during
+                    # long single-bottleneck stages (city, racing lines, garage).
+                    granted = weight[i]
+                    is_pooled = bool(todo[i][2]) and not isinstance(todo[i][2][0], tuple) and todo[i][2][0] in POOLED
+                    if is_pooled and avail > granted:
+                        other_ready = [j for j in ready[idx_pos + 1:] if j in pending]
+                        if not other_ready:
+                            granted = max(granted, avail)
+                        else:
+                            # Keep room for at least one other ready step (capped at its weight).
+                            reserve = min(weight[other_ready[0]], avail - granted)
+                            granted = max(granted, avail - reserve)
                     pending.remove(i)
-                    running[i] = weight[i]
+                    running[i] = min(jobs, granted) if running or granted <= jobs else granted
                     started += 1
                     say(f'  [{started:2d}/{n}] {sum(expected[j] for j in done) * 100 // total:3.0f}% {todo[i][0]}')
-                    threading.Thread(target=work, args=(i,), daemon=True).start()
+                    threading.Thread(target=work, args=(i, granted), daemon=True).start()
             elif not running:
                 break
             if not running and pending and not errors:
@@ -975,14 +1020,17 @@ def main():
                 say(f'  {reused} of {len(todo)} steps reused from the previous generation; rerunning {len(plan["rerun"])}:')
                 for i in sorted(plan['rerun']):
                     say(f'    - {todo[i][0]} ({plan["rerun"][i]})')
-        say('\n2. Extracting ISO files')
+        say('\n2. Checking and indexing ISO files')
         if plan is not None and not any(graph.node[i]['game'] for i in plan['rerun']):
             say('  skipped: no rerun step reads the disc (the ISO hash matches).')
         elif 'extraction' not in done:
             if game_dir.exists():
                 shutil.rmtree(game_dir)
-            source.extract(iso, game_dir, say)
-            bad = source.verify(game_dir)
+            if hasattr(source, 'prepare_direct'):
+                bad = source.prepare_direct(iso, game_dir, say)
+            else:
+                source.extract(iso, game_dir, say)
+                bad = source.verify(game_dir)
             if bad:
                 if not args.accept_unknown_iso:
                     raise Failure(f'{len(bad)} extracted files differ from the expected game (e.g.: {", ".join(bad[:5])}). '
@@ -1003,11 +1051,23 @@ def main():
         mode = 'several steps at once' if graph else 'one step at a time'
         say(f'\n3. Converting ({len(todo)} steps, {mode}, up to {args.jobs} processes)')
 
-        def run_one(i):
+        def with_workers(cmd, workers):
+            if workers is None or not cmd or isinstance(cmd[0], tuple) or cmd[0] not in POOLED:
+                return cmd
+            out_cmd = list(cmd)
+            if '--jobs' in out_cmd:
+                idx_j = out_cmd.index('--jobs')
+                if idx_j + 1 < len(out_cmd):
+                    out_cmd[idx_j + 1] = str(workers)
+                    return out_cmd
+            out_cmd.extend(['--jobs', str(workers)])
+            return out_cmd
+
+        def run_one(i, workers=None):
             name, secs, cmd = todo[i]
             if plan is not None and i not in plan['rerun']:
                 return restore(i, graph, plan, work)
-            took = run_step(i + 1, name, secs, cmd, work, logs, env)
+            took = run_step(i + 1, name, secs, with_workers(cmd, workers), work, logs, env)
             if plan is None:
                 with open(done_file, 'a') as f:
                     f.write(name + '\n')
@@ -1114,6 +1174,7 @@ def main():
         say(f'  {report["files"]} files, {size / 2**30:.1f} GB. For PSP installation, see README.md, "Install on PSP".')
         if 'psp_iso' in report:
             say(f'  PSP ISO: {out / PSP_ISO} (copy it to ms0:/ISO; see README.md, "Install as an ISO").')
+            say('  ISO tip: on 64 MB PSPs with PRO-C / ME, the ISO unlocks full 39 MB RAM automatically; on ARK, enable Extra Memory for NFSU20001 (ISO Cache off) or use the PSP/GAME/NFSU2VIEW folder.')
         if report['known_issues']:
             say('  Known beta limitations: see KNOWN_ISSUES.md.')
         return 0

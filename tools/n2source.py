@@ -12,6 +12,7 @@ from platform() below, never from a guess.
 A folder of one console under --source of the other stops the converter
 (check()): nothing mixes the two discs without saying so.
 """
+import json
 import os
 from pathlib import Path
 import sys
@@ -19,6 +20,55 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 SOURCES = ('xbox', 'ps2')
 EXECUTABLES = {'xbox': 'default.xbe', 'ps2': 'SLUS_210.65'}
+ISO_MAP = '.iso-map.json'
+_ISO_MAP_CACHE = {}
+
+
+def iso_map(game):
+    """Return the parsed .iso-map.json for a direct-ISO game folder, or None."""
+    key = str(Path(game))
+    if key in _ISO_MAP_CACHE:
+        return _ISO_MAP_CACHE[key]
+    p = Path(game) / ISO_MAP
+    if not p.is_file():
+        _ISO_MAP_CACHE[key] = None
+        return None
+    data = json.loads(p.read_text(encoding='utf-8'))
+    _ISO_MAP_CACHE[key] = data
+    return data
+
+
+def zzdata_location(game, archive):
+    """Return (path, base_offset, size) for ZZDATA<archive>.BIN.
+
+    Uses the extracted file on disk when present, or the byte range inside
+    the original ISO recorded in .iso-map.json for direct-ISO conversion.
+    """
+    game = Path(game)
+    name = f'ZZDATA{archive}.BIN'
+    direct = game / name
+    if direct.is_file():
+        return direct, 0, direct.stat().st_size
+    mapping = iso_map(game)
+    if mapping:
+        files = mapping.get('files', {})
+        entry = files.get(name) or files.get(name.upper()) or files.get(name.lower())
+        if entry is not None:
+            return Path(mapping['iso']), int(entry[0]), int(entry[1])
+    return direct, 0, direct.stat().st_size
+
+
+def read_zzdata(game, archive, offset, size):
+    """Read `size` bytes at `offset` inside ZZDATA<archive>.BIN."""
+    path, base, total = zzdata_location(game, archive)
+    if offset < 0 or size < 0 or offset + size > total:
+        raise ValueError(f'ZZDATA{archive}.BIN range outside archive')
+    with path.open('rb') as f:
+        f.seek(base + offset)
+        data = f.read(size)
+    if len(data) != size:
+        raise ValueError(f'short read from ZZDATA{archive}.BIN')
+    return data
 
 
 def selected():

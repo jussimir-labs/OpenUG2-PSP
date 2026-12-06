@@ -11,6 +11,7 @@ tools/n2source.py sets from the disc a converter was given.
 import functools
 import math
 import os
+from pathlib import Path
 import re
 import struct
 
@@ -28,23 +29,40 @@ def game_hash(name):
     return h
 
 
-def archived(root, name):
-    z = (root / 'ZDIR.BIN').read_bytes()
+_ZDIR_CACHE = {}
+
+
+def zdir_index(root):
+    """Return {hash: [(archive, sector, size), ...]} cached per game folder."""
+    key = str(Path(root))
+    cached = _ZDIR_CACHE.get(key)
+    if cached is not None:
+        return cached
+    z = (Path(root) / 'ZDIR.BIN').read_bytes()
     if len(z) % 24:
         raise ValueError('invalid ZDIR length')
-    matches = [e for e in struct.iter_unpack('<6I', z) if e[0] == game_hash(name)]
+    idx = {}
+    for h, archive, sector, _, size, _ in struct.iter_unpack('<6I', z):
+        idx.setdefault(h, []).append((archive, sector, size))
+    _ZDIR_CACHE[key] = idx
+    return idx
+
+
+def archived(root, name):
+    import n2source
+    matches = zdir_index(root).get(game_hash(name))
     if not matches:
         raise ValueError(f'not found in ZDIR: {name}')
     # Duplicate entries are streaming copies. Require equal length/content.
     result = None
-    for _, archive, sector, _, size, _ in matches:
+    for archive, sector, size in matches:
         if archive > 9 or size > 32 * 1024 * 1024:
             raise ValueError('unsupported archive/size')
-        path = root / f'ZZDATA{archive}.BIN'
-        if sector * 2048 + size > path.stat().st_size:
+        path, base, total = n2source.zzdata_location(root, archive)
+        if sector * 2048 + size > total:
             raise ValueError('archive range outside file')
         with path.open('rb') as f:
-            f.seek(sector * 2048)
+            f.seek(base + sector * 2048)
             data = f.read(size)
         if result is not None and result != data:
             raise ValueError(f'different streaming copies: {name}')
@@ -81,6 +99,10 @@ def unpad(d):
 def jdlz(d, expected):
     if len(d) < 16 or d[:4] != b'JDLZ' or u32(d, 8) != expected:
         raise ValueError('invalid JDLZ wrapper')
+    import native_accel
+    res = native_accel.jdlz(d, expected)
+    if res is not None:
+        return res
     out = bytearray()
     p, f1, f2 = 16, 1, 1
     while len(out) < expected:
@@ -138,6 +160,10 @@ class Bits:
 def huff(d, expected):
     if d[:4] != b'HUFF' or u32(d, 8) != expected:
         raise ValueError('invalid HUFF wrapper')
+    import native_accel
+    res = native_accel.huff(d, expected)
+    if res is not None:
+        return res
     s = Bits(d[16:])
     method = s.get(16)
     if method & 0xf0ff != 0x30fb:
@@ -243,6 +269,10 @@ def dxt(raw, w, h, fmt):
     bpb = 8 if fmt == 0x22 else 16
     if fmt not in (0x22, 0x24, 0x26) or len(raw) < ((w+3)//4)*((h+3)//4)*bpb:
         raise ValueError(f'unsupported/truncated Xbox texture: {fmt:x}')
+    import native_accel
+    res = native_accel.dxt_decode(raw, w, h, fmt)
+    if res is not None:
+        return res
     rgba = bytearray(w * h * 4)
     at = 0
     def rgb(v):
@@ -472,8 +502,8 @@ class SlotTPK:
         return raw, p
 
     def name(self, key):
-        raw, p = self.raw(key)
-        return raw[p-24:p].split(b'\0')[0].decode('ascii')
+        tex = self.get(key)
+        return tex.name if tex is not None else ''
 
     def get(self, key):
         if key not in self.slots:

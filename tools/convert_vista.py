@@ -64,13 +64,34 @@ def jettison_class(section, lod=20):
     return 1 <= section // 100 <= 20 and section % 100 >= 2 * lod
 
 
-def panorama_support(stream, index):
-    """A test (x, y, z) -> whether a point stands on a panorama sheet's
-    surface (from 4 m under it to 2 m over it): the island's palms over the
-    bay stand on PAN_Parkdrive, and without the sheet they float (beta issue
-    #105). The ocean's sheets are the water, not a backdrop: left out."""
+def panorama_support(stream, index, visible=None, col_ground=None):
+    """A test (x, y, z, section=None) -> whether a point stands on a panorama
+    sheet's surface (from 4 m under it to 2 m over it): the island's palms over
+    the bay stand on PAN_Parkdrive, and without the sheet they float (beta issue
+    #105). The ocean's sheets are the water, not a backdrop: left out. When
+    visible (drivable section PVS) is given, only sheets co-visible with the
+    instance's section in at least one drivable zone count. When col_ground is
+    given, points within 4 m vertically of real collision ground never count
+    (they rest on physical ground, not on a panorama sheet, issue #283)."""
     cell = 32.0
     grid = {}
+    ground_grid = {}
+    covis = {}
+    if visible is not None:
+        for secs in visible.values():
+            for s in secs:
+                covis.setdefault(s, set()).update(secs)
+
+    def add_tri(target, t, item):
+        xs, ys = [p[0] for p in t], [p[1] for p in t]
+        for gx in range(int(min(xs) // cell), int(max(xs) // cell) + 1):
+            for gy in range(int(min(ys) // cell), int(max(ys) // cell) + 1):
+                target.setdefault((gx, gy), []).append(item)
+
+    if col_ground is not None:
+        for tri, _, _ in col_ground:
+            add_tri(ground_grid, tri, tri)
+
     for inst in gather(stream):
         if 'OCEAN' in inst.name.upper() or inst.keys[0] not in index:
             continue
@@ -82,10 +103,7 @@ def panorama_support(stream, index):
         for ids, _ in obj.subs:
             for j in range(0, len(ids) - 2, 3):
                 t = (pts[ids[j]], pts[ids[j + 1]], pts[ids[j + 2]])
-                xs, ys = [p[0] for p in t], [p[1] for p in t]
-                for gx in range(int(min(xs) // cell), int(max(xs) // cell) + 1):
-                    for gy in range(int(min(ys) // cell), int(max(ys) // cell) + 1):
-                        grid.setdefault((gx, gy), []).append(t)
+                add_tri(grid, t, (t, inst.section))
         stream.cache.clear()
 
     def height(t, x, y):
@@ -97,8 +115,16 @@ def panorama_support(stream, index):
         b = ((y3 - y1) * (x - x3) + (x1 - x3) * (y - y3)) / d
         return None if min(a, b, 1 - a - b) < -1e-6 else a * z1 + b * z2 + (1 - a - b) * z3
 
-    def on(x, y, z):
-        for t in grid.get((int(x // cell), int(y // cell)), ()):
+    def on(x, y, z, section=None):
+        key = (int(x // cell), int(y // cell))
+        for t in ground_grid.get(key, ()):
+            h = height(t, x, y)
+            if h is not None and -4.0 <= z - h <= 4.0:
+                return False
+        allowed = covis.get(section, ()) if visible is not None and section is not None else None
+        for t, pan_sec in grid.get(key, ()):
+            if allowed is not None and pan_sec not in allowed:
+                continue
             h = height(t, x, y)
             if h is not None and -4 <= z - h <= 2:
                 return True

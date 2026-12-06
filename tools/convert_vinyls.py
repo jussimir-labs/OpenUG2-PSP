@@ -115,11 +115,21 @@ def convert_car(game, out, car, items):
         if key is None or mkey is None:
             continue
         t, m = store.get(key), store.get(mkey)
+        store.cache.pop(key, None)
+        store.cache.pop(mkey, None)
         if (t.w, t.h) != (2 * SIZE, 2 * SIZE) or (m.w, m.h) != (t.w, t.h):
             continue
-        design = np.frombuffer(bytes(t.rgba()), np.uint8).reshape(t.h, t.w, 4)
-        mask = np.frombuffer(bytes(m.rgba()), np.uint8).reshape(m.h, m.w, 4)
-        pal, idx = vinyl(design, mask, colours)
+        import native_accel
+        prepared = native_accel.vinyl_prepare(t, m, colours)
+        if prepared is not None:
+            im = Image.frombytes('RGBA', (SIZE, SIZE), prepared)
+            q = im.quantize(256, method=Image.Quantize.FASTOCTREE)
+            pbytes = q.getpalette('RGBA')[:1024]
+            pal, idx = bytes(pbytes) + bytes(1024 - len(pbytes)), q.tobytes()
+        else:
+            design = np.frombuffer(bytes(t.rgba()), np.uint8).reshape(t.h, t.w, 4)
+            mask = np.frombuffer(bytes(m.rgba()), np.uint8).reshape(m.h, m.w, 4)
+            pal, idx = vinyl(design, mask, colours)
         blob = zlib.compress(pal + idx, 9)
         rows.append((name, label, group, colours, at, len(blob)))
         blobs.append(blob)

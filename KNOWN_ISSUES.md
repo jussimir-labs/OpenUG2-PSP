@@ -1,6 +1,6 @@
-# NFSU2 PSP open beta 0.4.1: known issues
+# NFSU2 PSP open beta 0.4.2: known issues
 
-0.4.1 is an open-beta release. It does not establish full-game completion,
+0.4.2 is an open-beta release. It does not establish full-game completion,
 all-device compatibility, physical PSP-1000 support or stable 30 fps throughout the game.
 
 ## Before testing
@@ -12,12 +12,20 @@ all-device compatibility, physical PSP-1000 support or stable 30 fps throughout 
   PPSSPP combinations need their own reports.
 - **PSP-1000 and Drift:** a Drift right after a city race may use the previous drift handling
   when memory is tight (a notice says so).
-- **Updates:** update your earlier output folder with the 0.4.1 generator (same ISO) or generate
-  into a new folder, and install the complete result. 0.4.1 changes `EBOOT.PBP` and converted data;
-  an executable-only update keeps old data that the new executable does not expect. Saves stay at
-  version 16.
+- **Updates:** update your earlier output folder with the 0.4.2 generator (same ISO) or generate
+  into a new folder, and install the complete result. 0.4.2 changes `EBOOT.PBP` and converted data;
+  an executable-only update keeps old data that the new executable does not expect. Saves move to
+  version 17 the first time 0.4.2 writes them, and 0.4.1 cannot read them after that: back up
+  `PSP/SAVEDATA` first.
 - **PSP ISO:** the generator's ISO uses the disc layout that opened from the XMB on a PSP-3000 with
-  ARK; other custom firmware, ISO drivers, the PSP Go and Vita/Adrenaline are not yet confirmed.
+  ARK; other custom firmware, ISO drivers, the PSP Go and Vita/Adrenaline are not yet confirmed. On
+  64 MB PSP models (2000/3000/Go/Street), the ISO does not switch to extended memory by itself: if
+  it starts in the 16 MB compact mode, the Main Menu shows a one-time notice. Enable the extra
+  memory option for `NFSU20001` in your custom firmware (**Extra Memory** on ARK, **Force High
+  Memory Layout** on PRO-C) with **ISO/UMD Cache** disabled, or use the `PSP/GAME/NFSU2VIEW` folder
+  for the automatic ~39 MB heap.
+- **SUV menu camera:** selecting an SUV in the garage and car-selection screens does not pull the
+  menu camera back as in the original game yet, so large SUVs can look cropped (#278).
 - Back up your saves. Broad physical save/reload and full-career coverage remain pending.
 - **Xbox source button icons:** the PSP prompts use the PS2 disc's pad icons. A game generated
   from the Xbox ISO uses the port's own drawn icons instead (same buttons, slightly different look).
@@ -31,7 +39,6 @@ all-device compatibility, physical PSP-1000 support or stable 30 fps throughout 
   rooms' own lighting and reflections, the Body Shop's part browser and camera angles, and
   each car's own ride height in the menus.
 
-- Rivals may become stuck in repeated recovery in **Tunnel Construction / Drag 4401**.
 - Suspension and handbrake changes have bounded directed checks, not an all-car/all-upgrade
   original-physics parity approval. Human Drift uses a separate original-derived Core.
 - Custom dyno and special presets retain the earlier whole-event handling path.

@@ -16,6 +16,11 @@ from pathlib import Path
 import re
 import struct
 
+try:
+    import numpy as _np
+except ImportError:
+    _np = None
+
 import n2feng
 from n2formats import *  # noqa: F401,F403  (tests import names through here)
 from n2formats import (FlatTPK, SlotTPK, archived, car_record, envmap_faces,
@@ -267,6 +272,24 @@ def far_pick(choices, lod):
 # ------------------------------------------------------------------- textures
 
 def box_downscale(rgba, w, h, limit):
+    if _np is not None and max(w, h) > limit:
+        arr = _np.frombuffer(rgba, dtype=_np.uint8).reshape(h, w, 4)
+        while max(w, h) > limit:
+            nw, nh = max(1, w // 2), max(1, h // 2)
+            if w >= 2 and h >= 2 and (w & 1) == 0 and (h & 1) == 0:
+                s = (arr[0::2, 0::2].astype(_np.uint16) + arr[0::2, 1::2]
+                     + arr[1::2, 0::2] + arr[1::2, 1::2])
+                arr = (s >> 2).astype(_np.uint8)
+            else:
+                ys = _np.arange(nh) * 2
+                xs = _np.arange(nw) * 2
+                y1 = _np.minimum(h - 1, ys + 1)
+                x1 = _np.minimum(w - 1, xs + 1)
+                s = (arr[_np.ix_(ys, xs)].astype(_np.uint16) + arr[_np.ix_(ys, x1)]
+                     + arr[_np.ix_(y1, xs)] + arr[_np.ix_(y1, x1)])
+                arr = (s >> 2).astype(_np.uint8)
+            w, h = nw, nh
+        return bytearray(arr.tobytes()), w, h
     while max(w, h) > limit:
         nw, nh = max(1, w // 2), max(1, h // 2)
         out = bytearray(nw * nh * 4)
@@ -280,6 +303,76 @@ def box_downscale(rgba, w, h, limit):
 
 def quantize(rgba):
     """Median cut to <=256 RGBA colours. Returns (palette bytes, indices)."""
+    try:
+        import native_accel
+        res = native_accel.quantize(rgba)
+        if res is not None:
+            return res
+    except ImportError:
+        pass
+    if _np is not None:
+        # Pack each RGBA pixel into a uint32 key while preserving first-appearance
+        # order (matching collections.Counter insertion order).
+        pix32 = _np.frombuffer(rgba, dtype=_np.uint32)
+        uniq, first_idx, inv, cnts = _np.unique(pix32, return_index=True, return_inverse=True, return_counts=True)
+        order = _np.argsort(first_idx)
+        uniq = uniq[order]
+        cnts = cnts[order]
+        n_uniq = len(uniq)
+        if n_uniq <= 256:
+            rank = _np.empty(n_uniq, dtype=_np.uint8)
+            rank[order] = _np.arange(n_uniq, dtype=_np.uint8)
+            pal = uniq.tobytes() + bytes(4 * (256 - n_uniq))
+            return pal, rank[inv].tobytes()
+        # Represent each colour as a tuple (r, g, b, a) with its count and original index.
+        rgba_u = uniq.view(_np.uint8).reshape(n_uniq, 4)
+        # Keep boxes as (colours_idx_array, score, split_channel, total_count).
+        def _make_box(idxs):
+            if len(idxs) < 2:
+                return (idxs, -1, 0, int(cnts[idxs].sum()))
+            cols = rgba_u[idxs]
+            spans = cols.max(axis=0).astype(int) - cols.min(axis=0).astype(int)
+            k = int(spans.argmax())
+            tot = int(cnts[idxs].sum())
+            return (idxs, int(spans[k]) * tot, k, tot)
+
+        boxes = [_make_box(_np.arange(n_uniq, dtype=_np.int32))]
+        while len(boxes) < 256:
+            best_i, best_s = 0, boxes[0][1]
+            for j in range(1, len(boxes)):
+                s = boxes[j][1]
+                if s > best_s:
+                    best_s = s
+                    best_i = j
+            if best_s <= 0:
+                break
+            idxs, _, k, tot = boxes[best_i]
+            # Stable sort by channel k (matches Python Timsort).
+            sord = _np.argsort(rgba_u[idxs, k], kind='mergesort')
+            idxs = idxs[sord]
+            csum = _np.cumsum(cnts[idxs], dtype=_np.int64)
+            half = tot / 2.0
+            pos = int(_np.searchsorted(csum, half, side='left'))
+            if pos < len(idxs):
+                cut = max(1, min(len(idxs) - 1, pos))
+            else:
+                cut = 1
+            boxes[best_i:best_i + 1] = [_make_box(idxs[:cut]), _make_box(idxs[cut:])]
+
+        pal = bytearray()
+        u_to_pal = _np.empty(n_uniq, dtype=_np.uint8)
+        for i, (idxs, _, _, tot) in enumerate(boxes):
+            w = cnts[idxs].astype(_np.int64)
+            cols = rgba_u[idxs].astype(_np.int64)
+            sums = (cols * w[:, None]).sum(axis=0)
+            pal += bytes(round(int(sums[k]) / tot) for k in range(4))
+            u_to_pal[idxs] = i
+        pal += bytes(4 * (256 - len(boxes)))
+        # Remap through order (uniq was reordered by first_idx).
+        orig_to_pal = _np.empty(n_uniq, dtype=_np.uint8)
+        orig_to_pal[order] = u_to_pal
+        return bytes(pal), orig_to_pal[inv].tobytes()
+
     counts = collections.Counter(bytes(rgba[i:i+4]) for i in range(0, len(rgba), 4))
     colours = list(counts)
     if len(colours) <= 256:
@@ -317,6 +410,9 @@ def quantize(rgba):
 
 def psp_swizzle(linear, row_bytes, h):
     """PSP GE swizzle: 16-byte x 8-row blocks."""
+    if _np is not None and row_bytes % 16 == 0 and h % 8 == 0 and len(linear) == row_bytes * h:
+        arr = _np.frombuffer(linear, dtype=_np.uint8).reshape(h // 8, 8, row_bytes // 16, 16)
+        return arr.transpose(0, 2, 1, 3).tobytes()
     out = bytearray()
     for y in range(0, h, 8):
         for x in range(0, row_bytes, 16):
@@ -331,9 +427,14 @@ def carbon_tile(tex):
     very fine, high-contrast pattern that the original's mipmaps average to
     an almost flat dark grey; the PSP draws without mipmaps, so box-filter
     the full-width band to 128x32 here (drawn with v repeated 4x)."""
+    cached = getattr(tex, '_carbon_tile', None)
+    if cached is not None:
+        return cached
     rgba, w, h = box_downscale(bytearray(tex.rgba()[:tex.w * 128 * 4]), tex.w, 128, 128)
     pal, idx = quantize(rgba)
-    return w, h, pal, psp_swizzle(idx, w, h), 4.0
+    res = (w, h, pal, psp_swizzle(idx, w, h), 4.0)
+    tex._carbon_tile = res
+    return res
 
 
 def to_clut8(tex, limit):
@@ -736,11 +837,20 @@ PLATE_MARKER = 0xc805f7e0   # REAR_LICENSE_PLATE (the rear bumpers'; no car has 
 EXHAUST_MARKERS = (0xbcf8a18b, 0xbd7cf15e)   # the exhaust flames, left and right (the rear bumper's): where the PS2 shows the tips
 
 
+@functools.lru_cache(maxsize=64)
+def cached_parts(game, rel):
+    """Parsed GEOMETRY.BIN parts for an archive path, cached per process so
+    shared libraries (exhaust, plates, spoilers, roofs, mirrors, brakes, rims)
+    are not decompressed and parsed hundreds of times per car."""
+    return tuple(parts(archived(game, rel)))
+
+
 @functools.lru_cache(maxsize=4)
 def car_parts(game, car):
     """A car's parsed GEOMETRY.BIN parts, kept per process: the garage
     assembles every option of a car from the same geometry."""
-    return tuple(parts(archived(game, f'CARS/{car}/GEOMETRY.BIN'), lambda n: n.startswith(car + '_')))
+    prefix = car + '_'
+    return tuple(p for p in cached_parts(game, f'CARS/{car}/GEOMETRY.BIN') if p.name.startswith(prefix))
 
 
 @functools.lru_cache(maxsize=4)
@@ -802,7 +912,7 @@ def assemble(game, preset, lod, strict=False):
                 b.add(part, f, mirror, wheel=first + k)
         elif '_EXHAUST' in family:
             if preset.get('exhaust'):   # the shop's tips (CARS/EXHAUST) in place of the car's own
-                lib = list(parts(archived(game, 'CARS/EXHAUST/GEOMETRY.BIN'), lambda n: lod_family(n) == preset['exhaust']))
+                lib = [p for p in cached_parts(game, 'CARS/EXHAUST/GEOMETRY.BIN') if lod_family(p.name) == preset['exhaust']]
                 if not lib:
                     raise ValueError('ponteira inexistente: ' + preset['exhaust'])
                 if strict and not far_has(lib, lod):
@@ -853,7 +963,9 @@ def assemble(game, preset, lod, strict=False):
     plate = None if strict else next((p.sockets[PLATE_MARKER] for p in chosen + all_parts if PLATE_MARKER in p.sockets), None)   # (one level)
     if plate is not None:
         b.slot = 0
-        for part in parts(archived(game, 'CARS/PLATES/GEOMETRY.BIN'), lambda n: n.startswith('LICENSE_PLATE')):
+        for part in cached_parts(game, 'CARS/PLATES/GEOMETRY.BIN'):
+            if not part.name.startswith('LICENSE_PLATE'):
+                continue
             t = plate[12:15]   # its place; upright (the marker's turn lays the plate flat inside the bumper)
             x = plate_face(chosen, part, t)
             first = len(b.meshes)
@@ -865,8 +977,8 @@ def assemble(game, preset, lod, strict=False):
     if preset.get('decals'):
         report += add_decals(b, game, car, preset, chosen)
     if preset.get('spoiler'):
-        lib = list(parts(archived(game, 'CARS/SPOILER/GEOMETRY.BIN'),
-                         lambda n: lod_family(n) == preset['spoiler']))
+        lib = [p for p in cached_parts(game, 'CARS/SPOILER/GEOMETRY.BIN')
+               if lod_family(p.name) == preset['spoiler']]
         if not lib or SPOILER_SOCKET not in sockets:
             raise ValueError('missing spoiler or socket: ' + preset['spoiler'])
         if not strict or far_has(lib, lod):
@@ -875,7 +987,7 @@ def assemble(game, preset, lod, strict=False):
             b.slot = SLOT_SPOILER
             b.add(part, matrix_xform(sockets[SPOILER_SOCKET]), library=True)
     if preset.get('roof'):   # a roof scoop (CARS/ROOF) at the roof's socket, in the body's paint as the spoilers
-        lib = list(parts(archived(game, 'CARS/ROOF/GEOMETRY.BIN'), lambda n: lod_family(n) == preset['roof']))
+        lib = [p for p in cached_parts(game, 'CARS/ROOF/GEOMETRY.BIN') if lod_family(p.name) == preset['roof']]
         key = n2feng.bin_hash(ROOF_SOCKET)
         if not lib or key not in sockets:
             raise ValueError('missing roof scoop or socket: ' + preset['roof'])
@@ -886,7 +998,7 @@ def assemble(game, preset, lod, strict=False):
             b.add(part, matrix_xform(sockets[key]), library=True)
     if preset.get('mirror'):   # side mirrors (CARS/MIRRORS_<KIND>: MIRROR_<KIND>_LEFT_STYLEnn and RIGHT) at the car's two
         kind, style = preset['mirror'].split('_', 1)   # BODY_STYLE03
-        lib = list(parts(archived(game, f'CARS/MIRRORS_{kind}/GEOMETRY.BIN')))
+        lib = cached_parts(game, f'CARS/MIRRORS_{kind}/GEOMETRY.BIN')
         b.slot = SLOT_MIRROR
         cf = style.endswith('_CF')
         plain = style[:-3] if cf else style
@@ -962,7 +1074,7 @@ def add_decals(b, game, car, preset, under=()):
     import convert_garage as cg   # (it imports this module)
     store = SlotTPK(archived(game, 'CARS/TEXTURES.BIN'))
     names = {store.name(k): k for k in store.slots}
-    every = list(parts(archived(game, f'CARS/{car}/GEOMETRY.BIN'), lambda n: '_DECAL_' in n))
+    every = [p for p in cached_parts(game, f'CARS/{car}/GEOMETRY.BIN') if '_DECAL_' in p.name]
     m = re.match(r'KITW0?(\d+)$', preset.get('widebody') or '')
     zones = [z for z, _ in cg.DECAL_ZONES]
     report = []
@@ -1076,25 +1188,50 @@ def plate_face(chosen, plate, at):
     ys = [v[1] for v in plate.verts]
     zs = [v[2] for v in plate.verts]
     front = max(v[0] for v in plate.verts)   # the plate's face toward the car
-    best = at[0]
-    for i in range(5):
-        for j in range(3):
-            py = at[1] + min(ys) + (max(ys) - min(ys)) * (i + .5) / 5
-            pz = at[2] + min(zs) + (max(zs) - min(zs)) * (j + .5) / 3
-            for part in chosen:
-                for ids, *_ in part.subs:
-                    for k in range(0, len(ids) - 2, 3):
-                        a, b_, c = (part.verts[ids[k + n]] for n in range(3))
-                        d = (b_[1] - a[1]) * (c[2] - a[2]) - (c[1] - a[1]) * (b_[2] - a[2])
-                        if abs(d) < 1e-9:
-                            continue
-                        u = ((py - a[1]) * (c[2] - a[2]) - (c[1] - a[1]) * (pz - a[2])) / d
-                        w = ((b_[1] - a[1]) * (pz - a[2]) - (py - a[1]) * (b_[2] - a[2])) / d
+    y_lo, y_hi = min(ys), max(ys)
+    z_lo, z_hi = min(zs), max(zs)
+    pys = [at[1] + y_lo + (y_hi - y_lo) * (i + .5) / 5 for i in range(5)]
+    pzs = [at[2] + z_lo + (z_hi - z_lo) * (j + .5) / 3 for j in range(3)]
+    py_min, py_max = pys[0], pys[-1]
+    pz_min, pz_max = pzs[0], pzs[-1]
+    at0 = at[0]
+    x_min, x_max = at0 - .25, min(0.0, at0 + .25)
+    best = at0
+    for part in chosen:
+        verts = part.verts
+        for ids, *_ in part.subs:
+            n = len(ids) - 2
+            for k in range(0, n, 3):
+                a, b_, c = verts[ids[k]], verts[ids[k + 1]], verts[ids[k + 2]]
+                ay, by, cy = a[1], b_[1], c[1]
+                if (ay < py_min and by < py_min and cy < py_min) or (ay > py_max and by > py_max and cy > py_max):
+                    continue
+                az, bz, cz = a[2], b_[2], c[2]
+                if (az < pz_min and bz < pz_min and cz < pz_min) or (az > pz_max and bz > pz_max and cz > pz_max):
+                    continue
+                ax, bx, cx = a[0], b_[0], c[0]
+                if (ax < x_min and bx < x_min and cx < x_min) or (ax > x_max and bx > x_max and cx > x_max):
+                    continue
+                d = (by - ay) * (cz - az) - (cy - ay) * (bz - az)
+                if abs(d) < 1e-9:
+                    continue
+                inv_d = 1.0 / d
+                bax, cax = bx - ax, cx - ax
+                cz_az, cy_ay = cz - az, cy - ay
+                by_ay, bz_az = by - ay, bz - az
+                for py in pys:
+                    py_ay = py - ay
+                    for pz in pzs:
+                        pz_az = pz - az
+                        u = (py_ay * cz_az - cy_ay * pz_az) * inv_d
+                        w = (by_ay * pz_az - py_ay * bz_az) * inv_d
                         if u < 0 or w < 0 or u + w > 1:
                             continue
-                        x = a[0] + u * (b_[0] - a[0]) + w * (c[0] - a[0])
-                        if x < 0 and abs(x - at[0]) < .25:   # the rear face near the marker (not the far side of the car)
-                            best = min(best, x - front - .005)
+                        x = ax + u * bax + w * cax
+                        if x < 0 and abs(x - at0) < .25:   # the rear face near the marker (not the far side of the car)
+                            cand = x - front - .005
+                            if cand < best:
+                                best = cand
     return best
 
 
@@ -1155,7 +1292,7 @@ def brake_mount(mount, wheel, ys=1.0):
 def brake_parts(game, style):
     """A front brake's levels of detail (CARS/BRAKES' BRAKE_STYLE01 to 03:
     the performance shop's Street, Pro and Extreme brakes)."""
-    lib = list(parts(archived(game, 'CARS/BRAKES/GEOMETRY.BIN'), lambda n: lod_family(n) == style))
+    lib = [p for p in cached_parts(game, 'CARS/BRAKES/GEOMETRY.BIN') if lod_family(p.name) == style]
     if not lib:
         raise ValueError('freio inexistente: ' + style)
     return lib
@@ -1165,7 +1302,7 @@ def rim_parts(game, rims):
     """A rim's levels of detail (CARS/WHEELS' <BRAND>_<STYLE>_<SIZE>)."""
     brand, style, size = rims
     prefix = f'{brand}_{style}_{size}'
-    lib = list(parts(archived(game, f'CARS/WHEELS/GEOMETRY_{brand}.BIN'), lambda n: lod_family(n) == prefix))
+    lib = [p for p in cached_parts(game, f'CARS/WHEELS/GEOMETRY_{brand}.BIN') if lod_family(p.name) == prefix]
     if not lib:
         raise ValueError('roda inexistente: ' + prefix)
     return lib

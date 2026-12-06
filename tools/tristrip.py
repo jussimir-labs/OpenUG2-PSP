@@ -49,26 +49,63 @@ def _components(tris):
     return list(groups.values())
 
 
-def _turning(tris, thin):
+def _build_adj(tris):
+    """Build edge -> [tri indices] and per-triangle neighbour lists + initial degrees."""
+    edges = {}
+    for k, (a, b, c) in enumerate(tris):
+        e0 = (a, b) if a < b else (b, a)
+        e1 = (b, c) if b < c else (c, b)
+        e2 = (c, a) if c < a else (a, c)
+        for e in (e0, e1, e2):
+            lst = edges.get(e)
+            if lst is None:
+                edges[e] = [k]
+            else:
+                lst.append(k)
+    n = len(tris)
+    adj = [[] for _ in range(n)]
+    deg = [0] * n
+    for lst in edges.values():
+        if len(lst) == 2:
+            u, v = lst
+            adj[u].append(v)
+            adj[v].append(u)
+            deg[u] += 1
+            deg[v] += 1
+        elif len(lst) > 2:
+            for u in lst:
+                for v in lst:
+                    if u != v:
+                        adj[u].append(v)
+                        deg[u] += 1
+    return edges, adj, deg
+
+
+def _turning(tris, thin, _adj=None):
     """Strip pieces with turns. thin: turn also where the triangle aside has
     fewer free neighbours than the one ahead (left for later it would end a
     piece); else only where nothing is ahead."""
-    edges = defaultdict(list)
-    for k, (a, b, c) in enumerate(tris):
-        for e in ((a, b), (b, c), (c, a)):
-            edges[min(e), max(e)].append(k)
+    if _adj is None:
+        edges, adj, deg = _build_adj(tris)
+    else:
+        edges, adj, base_deg = _adj
+        deg = base_deg.copy()
     used = bytearray(len(tris))
 
-    def free_neighbours(k):
-        a, b, c = tris[k]
-        return sum(1 for e in ((a, b), (b, c), (c, a)) for m in edges[min(e), max(e)] if m != k and not used[m])
+    def mark(m):
+        used[m] = 1
+        for nb in adj[m]:
+            deg[nb] -= 1
 
     def take(a, b):
         """The unused triangle on edge a-b with the fewest free neighbours, and that count."""
+        lst = edges.get((a, b) if a < b else (b, a))
+        if not lst:
+            return None, 4
         best, score = None, 4
-        for m in edges[min(a, b), max(a, b)]:
+        for m in lst:
             if not used[m]:
-                s = free_neighbours(m)
+                s = deg[m]
                 if s < score:
                     best, score = m, s
         return best, score
@@ -88,16 +125,18 @@ def _turning(tris, thin):
                 m, a, b = aside, seq[-2], seq[-1]
             else:
                 m, a, b = ahead, b, c
-            used[m] = 1
-            seq.append(next(v for v in tris[m] if v != a and v != b))
+            mark(m)
+            t0, t1, t2 = tris[m]
+            seq.append(t0 if (t0 != a and t0 != b) else (t1 if (t1 != a and t1 != b) else t2))
 
     pieces = []
     # Start where the mesh is thinnest (fewest neighbours): the strips then
     # run along it instead of leaving lone triangles behind.
-    for k in sorted(range(len(tris)), key=free_neighbours):
+    order = sorted(range(len(tris)), key=deg.__getitem__)
+    for k in order:
         if used[k]:
             continue
-        used[k] = 1
+        mark(k)
         a, b, c = tris[k]
         # the rotation whose far edge has a free neighbour, so it grows
         for x, y, z in ((a, b, c), (b, c, a), (c, a, b)):
@@ -118,11 +157,20 @@ def stripify(tris):
     thinner triangle): a regular grid does best without turns (1.05
     vertices a triangle against 1.17), the city's patches with them."""
     tris = [t for t in tris if t[0] != t[1] and t[1] != t[2] and t[0] != t[2]]
+    if not tris:
+        return []
+    try:
+        import native_accel
+        res = native_accel.stripify(tris)
+        if res is not None:
+            return res
+    except ImportError:
+        pass
     pieces = []
     for group in _components(tris):
+        adj = _build_adj(group)
         best = None
-        for make in (stripify_plain, lambda g: _turning(g, False), lambda g: _turning(g, True)):
-            got = make(group)
+        for got in (stripify_plain(group, _adj=adj), _turning(group, False, _adj=adj), _turning(group, True, _adj=adj)):
             if best is None or sum(len(x) + 2 for x in got) < sum(len(x) + 2 for x in best):
                 best = got
             if len(best) == 1 and len(best[0]) == len(group) + 2:
@@ -131,45 +179,53 @@ def stripify(tris):
     return pieces
 
 
-def stripify_plain(tris):
+def stripify_plain(tris, _adj=None):
     """stripify without turns: every 3 consecutive ids of a piece are a
     triangle of the list (oriented reads them so)."""
-    tris = [t for t in tris if t[0] != t[1] and t[1] != t[2] and t[0] != t[2]]
-    edges = defaultdict(list)
-    for k, (a, b, c) in enumerate(tris):
-        for e in ((a, b), (b, c), (c, a)):
-            edges[min(e), max(e)].append(k)
+    if _adj is None:
+        tris = [t for t in tris if t[0] != t[1] and t[1] != t[2] and t[0] != t[2]]
+        edges, adj, deg = _build_adj(tris)
+    else:
+        edges, adj, base_deg = _adj
+        deg = base_deg.copy()
     used = bytearray(len(tris))
 
-    def free_neighbours(k):
-        a, b, c = tris[k]
-        return sum(1 for e in ((a, b), (b, c), (c, a)) for m in edges[min(e), max(e)] if m != k and not used[m])
+    def mark(m):
+        used[m] = 1
+        for nb in adj[m]:
+            deg[nb] -= 1
 
     def take(a, b):
         """The unused triangle on edge a-b with the fewest free neighbours."""
+        lst = edges.get((a, b) if a < b else (b, a))
+        if not lst:
+            return None
         best, score = None, 4
-        for m in edges[min(a, b), max(a, b)]:
+        for m in lst:
             if not used[m]:
-                s = free_neighbours(m)
+                s = deg[m]
                 if s < score:
                     best, score = m, s
         return best
 
     def grow(seq):
         while True:
-            m = take(seq[-2], seq[-1])
+            a, b = seq[-2], seq[-1]
+            m = take(a, b)
             if m is None:
                 return seq
-            used[m] = 1
-            seq.append(next(v for v in tris[m] if v != seq[-2] and v != seq[-1]))
+            mark(m)
+            t0, t1, t2 = tris[m]
+            seq.append(t0 if (t0 != a and t0 != b) else (t1 if (t1 != a and t1 != b) else t2))
 
     pieces = []
     # Start where the mesh is thinnest (fewest neighbours): the strips then
     # run along it instead of leaving lone triangles behind.
-    for k in sorted(range(len(tris)), key=free_neighbours):
+    order = sorted(range(len(tris)), key=deg.__getitem__)
+    for k in order:
         if used[k]:
             continue
-        used[k] = 1
+        mark(k)
         a, b, c = tris[k]
         # the rotation whose far edge has a free neighbour, so it grows
         for x, y, z in ((a, b, c), (b, c, a), (c, a, b)):

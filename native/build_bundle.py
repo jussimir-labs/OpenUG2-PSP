@@ -491,6 +491,13 @@ def seal(out, target, py, runtime_source):
     return manifest
 
 
+def accel_library(target):
+    """The native accelerator's file name on a package platform."""
+    if target.startswith("macos"):
+        return "libnfsu2_accel.dylib"
+    return "nfsu2_accel.dll" if target.startswith("windows") else "libnfsu2_accel.so"
+
+
 def build_from(args):
     """A package over an earlier package's runtime and helper."""
     prev = Path(args.runtime_from).resolve()
@@ -499,6 +506,29 @@ def build_from(args):
     out = Path(args.output).resolve()
     if out.exists():
         raise RuntimeError("Use a new empty bundle destination: " + str(out))
+    # A Linux runtime has names that differ only in case (terminfo's E/Eterm
+    # beside e/eterm): on a case-insensitive volume (macOS's default APFS)
+    # one overwrites the other, in the extracted earlier package and in the
+    # copy. Refuse before copying, with the remedy.
+    folded = {}
+    for k in old["files"]:
+        if k.startswith("runtime/"):
+            folded.setdefault(k.lower(), []).append(k)
+    clashes = sorted(v for v in folded.values() if len(v) > 1)
+    if clashes:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        for folder in (prev, out.parent):
+            probe = folder / (out.name + ".case-probe")
+            probe.mkdir()
+            try:
+                insensitive = (folder / probe.name.upper()).exists()
+            finally:
+                probe.rmdir()
+            if insensitive:
+                raise RuntimeError(
+                    f"{folder} is on a case-insensitive volume, and the {target} runtime has names that differ only "
+                    f"in case ({', '.join(clashes[0])}): extract the earlier package and build on a case-sensitive "
+                    "volume (for example a Case-sensitive APFS disk image).")
     out.mkdir(parents=True)
     project_files(out)
     require_clean(out)
@@ -507,6 +537,21 @@ def build_from(args):
     # A new launcher (--helper) over the earlier runtime, or the earlier helper.
     helper = Path(args.helper) if args.helper else prev / ("nfsu2-generator" + ext)
     shutil.copy2(helper, out / ("nfsu2-generator" + ext))
+    # The native accelerator (beta issue #275) is new beside the earlier
+    # runtime: --accel, or the target's library beside --helper.
+    accel_name = accel_library(target)
+    accel_lib = Path(args.accel) if args.accel else (Path(args.helper).parent / accel_name if args.helper else None)
+    if accel_lib is not None and accel_lib.is_file():
+        if accel_lib.name != accel_name:
+            raise RuntimeError(f"Accelerator for {target} must be named {accel_name}: {accel_lib}")
+        accel_dest = out / "runtime/bin" / accel_name
+        shutil.copy2(accel_lib, accel_dest)
+        if target.startswith("macos"):
+            run(["install_name_tool", "-id", f"@rpath/{accel_name}", str(accel_dest)])
+            # Ad hoc, like vendor_macos's libraries (x86-64 builds come unsigned).
+            run(["codesign", "--force", "--sign", "-", str(accel_dest)])
+    elif args.accel:
+        raise RuntimeError("Accelerator not found: " + str(args.accel))
     for p in list(out.rglob("__pycache__")):
         if p.is_dir():
             shutil.rmtree(p)
@@ -674,6 +719,17 @@ def build(args):
                     shutil.copy2(notice, directory / notice.name)
     helper = Path(args.helper).resolve()
     shutil.copy2(helper, out / ("nfsu2-generator" + ext))
+    accel_name = (
+        "libnfsu2_accel.dylib"
+        if sys.platform == "darwin"
+        else ("nfsu2_accel.dll" if os.name == "nt" else "libnfsu2_accel.so")
+    )
+    accel_lib = helper.parent / accel_name
+    if accel_lib.is_file():
+        accel_dest = bin_dir / accel_name
+        shutil.copy2(accel_lib, accel_dest)
+        if sys.platform == "darwin":
+            run(["install_name_tool", "-id", f"@rpath/{accel_name}", str(accel_dest)])
     if tool_dir:
         for directory in ["licenses", "sources"]:
             if (tool_dir / directory).is_dir():
@@ -764,6 +820,7 @@ if __name__ == "__main__":
     p.add_argument("--tools")
     p.add_argument("--helper")
     p.add_argument("--runtime-from", help="an extracted earlier package of the same platform: its runtime, and its helper unless --helper is given")
+    p.add_argument("--accel", help="with --runtime-from: the platform's native accelerator library (default: beside --helper)")
     args = p.parse_args()
     if not args.helper and not args.runtime_from:
         p.error("--helper is required without --runtime-from")

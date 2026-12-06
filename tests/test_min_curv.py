@@ -1,9 +1,8 @@
-"""tools/min_curv.py gives trajectory_planning_helpers' opt_min_curv alpha, bit for bit."""
+"""tools/min_curv.py matches trajectory_planning_helpers' opt_min_curv alpha."""
 import math
 from pathlib import Path
 import sys
 import unittest
-import weakref
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools'))
@@ -27,20 +26,25 @@ class MinCurv(unittest.TestCase):
         P = track(n, closed, wobble)
         if closed:
             _, _, A, nv = tph.calc_splines.calc_splines(path=np.vstack([P, P[:1]]))
+            _, _, A_s, nv_s = min_curv.calc_splines_sparse(path=np.vstack([P, P[:1]]))
             ps = pe = None
         else:
             head = lambda a, b: math.atan2(-(b[0] - a[0]), b[1] - a[1])   # noqa: E731
             ps, pe = head(P[0], P[1]), head(P[-2], P[-1])
             _, _, A, nv = tph.calc_splines.calc_splines(path=P, psi_s=ps, psi_e=pe)
+            _, _, A_s, nv_s = min_curv.calc_splines_sparse(path=P, psi_s=ps, psi_e=pe)
             nv = np.vstack([nv, nv[-1:]]) if len(nv) == len(P) - 1 else nv
+            nv_s = np.vstack([nv_s, nv_s[-1:]]) if len(nv_s) == len(P) - 1 else nv_s
+        self.assertTrue(np.allclose(nv, nv_s, rtol=1e-12, atol=1e-12))
         widths = 2.5 + np.abs(np.sin(np.arange(len(P)) * .37))
         ref = np.column_stack((P, widths, widths[::-1]))
         for kb in (1 / 8.0, 1.0):
             a = tph.opt_min_curv.opt_min_curv(reftrack=ref, normvectors=nv, A=A, kappa_bound=kb, w_veh=0.0,
                                               closed=closed, psi_s=ps, psi_e=pe)[0]
-            b = min_curv.opt_min_curv(reftrack=ref, normvectors=nv, A=A, kappa_bound=kb, w_veh=0.0,
+            b = min_curv.opt_min_curv(reftrack=ref, normvectors=nv_s, A=A_s, kappa_bound=kb, w_veh=0.0,
                                       closed=closed, psi_s=ps, psi_e=pe)[0]
-            self.assertEqual(a.tobytes(), b.tobytes())
+            self.assertTrue(np.allclose(a, b, rtol=1e-5, atol=1e-5),
+                            f'max diff {float(np.max(np.abs(a - b)))}')
 
     def test_closed(self):
         self.check(True, 180, 6.0)
@@ -49,35 +53,40 @@ class MinCurv(unittest.TestCase):
         self.check(False, 150, 9.0)
 
     def test_curvature_retry_reuses_geometry_and_matches_fresh_bound(self):
+        import os
         from unittest import mock
+        import native_accel
 
         P = track(180, True, 6.0)
-        _, _, A, nv = tph.calc_splines.calc_splines(path=np.vstack([P, P[:1]]))
+        _, _, A, nv = min_curv.calc_splines_sparse(path=np.vstack([P, P[:1]]))
         ref = np.column_stack((P, np.full(len(P), 2.5), np.full(len(P), 2.5)))
         inputs = dict(reftrack=ref, normvectors=nv, A=A, w_veh=0.0)
-        expected, _ = min_curv.opt_min_curv(**inputs, kappa_bound=1.0)
-        solve = min_curv.solve_qp
-        invert = np.linalg.inv
-        inverted = []
+        prev_env = os.environ.get('NFSU2_NATIVE_ACCEL')
+        os.environ['NFSU2_NATIVE_ACCEL'] = '0'
+        native_accel._LIB = False
+        try:
+            expected, _ = min_curv.opt_min_curv(**inputs, kappa_bound=1.0)
+            solve = min_curv.solve_qp
+            factor = min_curv._factor_spline_matrix
 
-        def capture_inverse(matrix):
-            inverse = invert(matrix)
-            inverted.append(weakref.ref(inverse))
-            return inverse
+            def first_infeasible(*args):
+                self.assertEqual(factors.call_count, 1)
+                if attempts.call_count == 1:
+                    raise ValueError('infeasible constraint')
+                return solve(*args)
 
-        def first_infeasible(*args):
-            self.assertEqual(len(inverted), 1)
-            self.assertIsNone(inverted[0](), 'dense inverse is still resident when solving the QP')
-            if attempts.call_count == 1:
-                raise ValueError('infeasible constraint')
-            return solve(*args)
-
-        with mock.patch.object(min_curv, 'solve_qp', side_effect=first_infeasible) as attempts, \
-             mock.patch.object(np.linalg, 'inv', side_effect=capture_inverse) as inversions:
-            result, _ = min_curv.opt_min_curv(**inputs, kappa_bound=.125, retry_kappa_bound=1.0)
-        self.assertEqual(attempts.call_count, 2)
-        self.assertEqual(inversions.call_count, 1)
-        self.assertEqual(expected.tobytes(), result.tobytes())
+            with mock.patch.object(min_curv, 'solve_qp', side_effect=first_infeasible) as attempts, \
+                 mock.patch.object(min_curv, '_factor_spline_matrix', side_effect=factor) as factors:
+                result, _ = min_curv.opt_min_curv(**inputs, kappa_bound=.125, retry_kappa_bound=1.0)
+            self.assertEqual(attempts.call_count, 2)
+            self.assertEqual(factors.call_count, 1)
+            self.assertEqual(expected.tobytes(), result.tobytes())
+        finally:
+            if prev_env is None:
+                os.environ.pop('NFSU2_NATIVE_ACCEL', None)
+            else:
+                os.environ['NFSU2_NATIVE_ACCEL'] = prev_env
+            native_accel._LIB = False
 
     def test_time_limit(self):
         """A QP past its time limit raises QPTimeout instead of holding the

@@ -20,6 +20,9 @@ class CityCollision:
         raw = self.f.read(self.w * self.h * 24)
         self.index = [struct.unpack_from('<6I', raw, 24 * k) for k in range(self.w * self.h)]
         self.cache = {}
+        self.over = None
+        self.patch_base = None
+        self._cell_int = int(self.cell)
 
     def with_overlay(self, path):
         """This archive with an event's barriers (bar-<id>.n2cy) over it:
@@ -42,27 +45,31 @@ class CityCollision:
         return b''
 
     def _cell(self, ci, cj):
-        over = getattr(self, 'over', None)
+        over = self.over
+        key = (ci, cj)
         if over is not None:
-            if (ci, cj) not in over.cache:
+            g = over.cache.get(key)
+            if g is None and key not in over.cache:
                 raw = over._raw(ci, cj)
                 if raw[:4] == n2cy_patch.MAGIC:   # a barrier's patch on this archive's cell (tools/n2cy_patch.py)
                     raw = n2cy_patch.apply_patch(self._raw(ci, cj), raw)
-                over.cache[(ci, cj)] = over._grid(raw)
-            g = over.cache[(ci, cj)]
+                g = over._grid(raw)
+                over.cache[key] = g
             if g:
                 return g
-        if (ci, cj) not in self.cache:
+        g = self.cache.get(key)
+        if g is None and key not in self.cache:
             raw = self._raw(ci, cj)
-            base = getattr(self, 'patch_base', None)
+            base = self.patch_base
             if base is not None and raw[:4] == n2cy_patch.MAGIC:
                 raw = n2cy_patch.apply_patch(base._raw(ci, cj), raw)
-            self.cache[(ci, cj)] = self._grid(raw)
-        return self.cache[(ci, cj)]
+            g = self._grid(raw)
+            self.cache[key] = g
+        return g
 
     def _grid(self, b):
         """A collision blob's layers: low, high, wall bits, middle, second middle."""
-        n = int(self.cell)
+        n = self._cell_int
         if not b or len(b) < 16 + 5 * n * n:   # none, or an empty barrier patch over a cell the archive leaves empty
             return None
         base, unit = struct.unpack_from('<2f', b, 0)
@@ -73,33 +80,55 @@ class CityCollision:
 
     def layers(self, gx, gy):
         """Distinct ground heights (m) at a point, lowest first."""
-        ci, cj = int(gx // self.cell), int(gy // self.cell)
+        cell = self.cell
+        ci = int(gx // cell)
+        cj = int(gy // cell)
         grid = self._cell(ci, cj)
         if not grid:
             return []
-        n = int(self.cell)
-        k = int(gy - cj * self.cell) * n + int(gx - ci * self.cell)
+        k = int(gy - cj * cell) * self._cell_int + int(gx - ci * cell)
         out = []
         for v in (grid[0][k], grid[3][k], grid[4][k], grid[1][k]):
-            if v is not None and all(abs(v - o) > 1 for o in out):
-                out.append(v)
-        return sorted(out)
+            if v is not None:
+                for o in out:
+                    if abs(v - o) <= 1:
+                        break
+                else:
+                    out.append(v)
+        out.sort()
+        return out
 
     def blocked(self, gx, gy, z):
         """True when the layer nearest height z has a wall at this cell, or
         when no ground is within 3 m of z (a ledge or a void)."""
-        ci, cj = int(gx // self.cell), int(gy // self.cell)
+        cell = self.cell
+        ci = int(gx // cell)
+        cj = int(gy // cell)
         grid = self._cell(ci, cj)
         if not grid:
             return False
-        n = int(self.cell)
-        k = int(gy - cj * self.cell) * n + int(gx - ci * self.cell)
-        if grid[1][k] is None:
+        k = int(gy - cj * cell) * self._cell_int + int(gx - ci * cell)
+        v1 = grid[1][k]
+        if v1 is None:
             return True
-        layers = [(abs(v - z), bit) for v, bit in ((grid[0][k], 1), (grid[1][k], 2), (grid[3][k], 4), (grid[4][k], 8))
-                  if v is not None]
-        gap, bit = min(layers)
-        return gap > 3 or bool(grid[2][k] & bit)
+        best_gap = abs(v1 - z)
+        best_bit = 2
+        v0 = grid[0][k]
+        if v0 is not None:
+            g = abs(v0 - z)
+            if g <= best_gap:
+                best_gap, best_bit = g, 1
+        v3 = grid[3][k]
+        if v3 is not None:
+            g = abs(v3 - z)
+            if g < best_gap:
+                best_gap, best_bit = g, 4
+        v4 = grid[4][k]
+        if v4 is not None:
+            g = abs(v4 - z)
+            if g < best_gap:
+                best_gap, best_bit = g, 8
+        return best_gap > 3 or bool(grid[2][k] & best_bit)
 
     def crosses_wall(self, ax, ay, az, bx, by, bz):
         """True when a segment's centre line (game coordinates, every 0.5 m)

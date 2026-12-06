@@ -98,9 +98,7 @@ def by_hash(game, h):
     z = (game / 'ZDIR.BIN').read_bytes()
     for e in struct.iter_unpack('<6I', z):
         if e[0] == h:
-            with (game / f'ZZDATA{e[1]}.BIN').open('rb') as f:
-                f.seek(e[2] * 2048)
-                return f.read(e[4])
+            return n2source.read_zzdata(game, e[1], e[2] * 2048, e[4])
     raise ValueError(f'not in ZDIR: {h:08x}')
 
 

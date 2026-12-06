@@ -1,11 +1,11 @@
-# NFSU2 PSP — Open Beta, version 0.4.1
+# NFSU2 PSP — Open Beta, version 0.4.2
 
-Welcome to the first open beta of the native PSP port of *Need for Speed Underground 2*.
+Welcome to the open beta of the native PSP port of *Need for Speed Underground 2*.
 Anyone can download it, play it on a real PSP and report what they find. Thank you for helping test it.
 
 **Start here:** use the **native generator ZIP for your computer**, extract the entire folder,
 and follow the steps below. The packages are on the
-[v0.4.1 release](https://github.com/jussimir-labs/OpenUG2-PSP/releases/tag/v0.4.1).
+[v0.4.2 release](https://github.com/jussimir-labs/OpenUG2-PSP/releases/tag/v0.4.2).
 Windows x64, Linux x86-64, Apple Silicon and Intel Mac use separate downloads. The original
 [RC21 source kit](https://github.com/jussimir-labs/OpenUG2-PSP/releases/tag/v0.1.0)
 remains available with its older setup requirements.
@@ -111,8 +111,8 @@ desktop's file dialog (KDE or GNOME); without one, paste full paths into the fie
 1. The helper opens the local browser interface. **Verify included tools** checks your download if needed; there is no dependency installation step.
 2. Choose your ISO and a **new, empty output folder**. Keep source detection on **Automatic**.
    The folder picker creates `NFSU2-PSP` inside the selected folder; a typed path is used as entered.
-3. Click **Generate PSP game**. The tool validates the source, extracts it locally, converts the
-   assets including all 28 movies, and compares the result against the 0.4.1 reference.
+3. Click **Generate PSP game**. The tool validates the source, reads it directly from the ISO, converts the
+   assets including all 28 movies, and compares the result against the 0.4.2 reference.
 4. Wait for successful identity verification. The game is in `<output>/PSP/GAME/NFSU2VIEW`.
    On Windows, Linux and Intel Macs some movies, audio, geometry and racing-line files are reported as
    **equivalent**: the same structure, with bytes rounded differently by an x86 processor. That
@@ -187,7 +187,7 @@ Advanced CLI: `./nfsu2-generator serve --no-browser` starts the same interface w
    **Game → Memory Stick** in the XMB.
 
 **Updating an older beta:** update your previous output folder (above) or generate in a new one, and install the complete result.
-0.4.1 changes `EBOOT.PBP` and converted data (the city, the event tracks and their barriers, the original physics and road data, and the career data). Copying only the executable leaves older data that it does not expect. Saves stay at version 16.
+0.4.2 changes `EBOOT.PBP` and converted data (rebuilt Runway 15 / L4RB and L4RC event tracks and barriers, plus `pack.n2pk`). Copying only the executable leaves older track and barrier data. Saves move to version 17 the first time 0.4.2 writes them, and 0.4.1 cannot read them after that: back up `PSP/SAVEDATA` first.
 Never mix Xbox and PS2 output, and do not delete `PSP/SAVEDATA` when updating.
 
 ### Install as an ISO
@@ -201,7 +201,15 @@ On the command line, add `--psp-iso` to `build_game.py`.
    macOS, copy it with Finder or `cp`; a single file leaves no `._` files in the game.
 2. Eject the card and launch **NFSU2 ISO** under **Game → Memory Stick**. Loading ISOs needs custom
    firmware with an ISO driver (tested with ARK on a PSP-3000).
-3. The ISO keeps options, records, saves and bug reports on the Memory Stick, like the folder does.
+3. **Extended RAM on 64 MB PSPs (PSP-2000, PSP-3000, PSP Go, PSP Street / E1000):**
+   The ISO starts with whatever memory layout your custom firmware gives it. If a 64 MB PSP boots
+   it into the 16.3 MB compact profile, the game shows a one-time notice on the Main Menu. To get
+   the full ~39 MB heap, enable the extra memory option for `NFSU20001` in your custom firmware,
+   with **UMD/ISO Cache** disabled:
+   - **ARK-4 / ARK-5:** **Extra Memory** in ARK settings (tested on a PSP-3000).
+   - **PRO-C (6.60 / 6.61):** **Force High Memory Layout** in the Recovery Menu (not yet tested).
+   Or install the `PSP/GAME/NFSU2VIEW` folder instead, which gets the full 39 MB heap automatically.
+4. The ISO keeps options, records, saves and bug reports on the Memory Stick, like the folder does.
 
 Use one of the two at a time: the folder under `PSP/GAME/NFSU2VIEW` or the ISO. They share the same
 saves. To update the ISO, generate again (or update your output folder) with the option on and copy
@@ -216,20 +224,20 @@ This is an unfinished beta, with known gameplay, visual, audio and performance l
 You do not need an invitation: a free GitHub account is enough to open an issue.
 
 Report one problem per [GitHub issue](https://github.com/jussimir-labs/OpenUG2-PSP/issues/new?template=bug_report.yml).
-Include the version (**0.4.1**, on the title screen and above the debug lines; the debug lines can be turned on in **Options → Debug**), device/firmware, game source, car/mode/track, steps, expected
+Include the version (**0.4.2**, on the title screen and above the debug lines; the debug lines can be turned on in **Options → Debug**), device/firmware, game source, car/mode/track, steps, expected
 and actual behavior, and a photo or short video when possible. **L + R + SELECT** writes a
 technical bug file, not a screenshot. Zip the generated `bug-N.n2bug` before attaching it.
 See the [illustrated English guide](docs/bug-reporting-guide-EN.pdf).
 
 ## Build identity
 
-| Item | 0.4.1 value |
+| Item | 0.4.2 value |
 | --- | --- |
-| Version | `0.4.1` (executable `0.4.1`) |
-| Embedded build | `ce40f0bbdc` |
-| EBOOT SHA-256 (the download's) | `6910255ab0389d1ee29a5c9c493f5998eec0aa031d05ea9716193abc1c43945e` |
-| Xbox data ID | `223f` |
-| PS2 data ID | `c86e` |
+| Version | `0.4.2` (executable `0.4.2`) |
+| Embedded build | `91d62aca91` |
+| EBOOT SHA-256 (the download's) | `bd629c8faab856809526fc03f9af9ffbb03ec51f82e7572e4b11409faa49eae4` |
+| Xbox data ID | `570f` |
+| PS2 data ID | `958d` |
 | Memory profile | Chosen at boot: extended (32 MB or more) or compact (PSP-1000) |
 
 These values identify the kit; you do not need to calculate hashes to report a bug.

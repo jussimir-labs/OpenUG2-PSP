@@ -326,8 +326,7 @@ class EdgeCheck:
             best = longest if best is None else min(best, longest)
             if not best:
                 break
-        if max(i, j) < self.free_count:
-            self.cache[key] = best
+        self.cache[key] = best
         return best
 
 

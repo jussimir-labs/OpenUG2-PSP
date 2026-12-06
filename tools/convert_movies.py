@@ -84,9 +84,7 @@ def movie_file(game, name):
     """MOVIES\\<NAME>.VP6 out of ZZDATA (SCENE01's 78 MB is past n2formats'
     archived() cap)."""
     e = disc_entry(game, name)
-    with (game / f'ZZDATA{e[1]}.BIN').open('rb') as f:
-        f.seek(e[2] * 2048)
-        return f.read(e[4])
+    return n2source.read_zzdata(game, e[1], e[2] * 2048, e[4])
 
 
 def access_units(stream):
