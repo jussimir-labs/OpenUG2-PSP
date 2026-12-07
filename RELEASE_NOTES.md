@@ -1,8 +1,13 @@
 # NFSU2 PSP beta — release notes
 
-## 0.4.2 — I Need Speed (Open Beta, December 2026)
+## 0.4.2.1 — I Need Speed (Open Beta, December 2026)
 
 EA Trax: *I Need Speed*, Capone.
+
+**0.4.2.1 is a hotfix and replaces 0.4.2:** on the PSP-1000, and on any PSP running without the
+extra memory, Free Roam no longer freezes after the airport (#315), career races load again (#315)
+and the road and buildings no longer vanish in the middle of a sprint (#313). From 0.4.2, only the
+game executable changes.
 
 A new game executable, faster native generator, and updated track/barrier data: update your
 earlier output folder with this generator (same ISO) or generate into a new folder, and install

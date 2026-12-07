@@ -1,6 +1,6 @@
-# NFSU2 PSP open beta 0.4.2: known issues
+# NFSU2 PSP open beta 0.4.2.1: known issues
 
-0.4.2 is an open-beta release. It does not establish full-game completion,
+0.4.2.1 is an open-beta release. It does not establish full-game completion,
 all-device compatibility, physical PSP-1000 support or stable 30 fps throughout the game.
 
 ## Before testing
@@ -12,8 +12,9 @@ all-device compatibility, physical PSP-1000 support or stable 30 fps throughout 
   PPSSPP combinations need their own reports.
 - **PSP-1000 and Drift:** a Drift right after a city race may use the previous drift handling
   when memory is tight (a notice says so).
-- **Updates:** update your earlier output folder with the 0.4.2 generator (same ISO) or generate
-  into a new folder, and install the complete result. 0.4.2 changes `EBOOT.PBP` and converted data;
+- **Updates:** update your earlier output folder with the 0.4.2.1 generator (same ISO) or generate
+  into a new folder, and install the complete result. From 0.4.2, only `EBOOT.PBP`
+  changes. From earlier versions, 0.4.2 changed `EBOOT.PBP` and converted data;
   an executable-only update keeps old data that the new executable does not expect. Saves move to
   version 17 the first time 0.4.2 writes them, and 0.4.1 cannot read them after that: back up
   `PSP/SAVEDATA` first.

@@ -9,6 +9,7 @@ version numbers follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html
 - The **middle number** goes up with a larger change to the game (0.2.0: the first beta
   with PSP-1000 support).
 - The **last number** goes up with fixes, and with generator updates that leave the game unchanged.
+  A fourth number marks an urgent fix that replaces a version (0.4.2.1 replaces 0.4.2).
 
 Each version is a release on this repository, tagged `vX.Y.Z`, and its section below is the
 text of that release. The game shows its version on the title screen and above the debug
@@ -17,7 +18,19 @@ lines; please include it when you report a problem. Test builds carry a suffix, 
 
 ## [Unreleased]
 
-## [0.4.2] - 2026-12-06 — I Need Speed
+## [0.4.2.1] - 2026-12-07 — I Need Speed
+
+**0.4.2.1 is a hotfix and replaces 0.4.2.** It fixes freezes, races that would not load and
+missing streets on the **PSP-1000** and on any PSP running without the extra memory. Everything
+else is the same as 0.4.2. Already on 0.4.2? Only the game executable changed: update your output
+folder with the 0.4.2.1 generator and copy the new `EBOOT.PBP` (or the new `NFSU2-PSP.iso`) to the
+Memory Stick. Your saves carry over.
+
+### Hotfix
+
+- **PSP-1000: Free Roam no longer freezes after leaving the airport** ([#315]). In 0.4.2 the city stopped loading as soon as the game had an autosave waiting, and the car ran out of road for good. The city now keeps streaming while a save waits for your next stop.
+- **PSP-1000: career races load again** ([#315]). On the longer tracks, such as Outer Ring in the prologue, the road for the player's handling filled the memory and the race stopped at "Loading is taking too long". It now takes a small fixed amount in career races, Quick Races and Free Roam, which also ends the "Handling error" pause while cruising.
+- **PSP-1000: the road and buildings no longer vanish in the middle of a sprint** ([#313]). The memory freed above goes to the city around you, in career and Quick Race.
 
 EA Trax: *I Need Speed*, Capone.
 
@@ -25,7 +38,7 @@ A much faster game generator, steadier Drag races, and fixes across the garage, 
 Free Roam from your open beta reports.
 
 A new game executable and new converted game data: update your earlier output folder with the
-0.4.2 generator (same ISO) or generate into a new folder, and install the complete
+0.4.2.1 generator (same ISO) or generate into a new folder, and install the complete
 `PSP/GAME/NFSU2VIEW` folder (or the new `NFSU2-PSP.iso`). Saves move to version 17 the first time
 0.4.2 writes them, and 0.4.1 cannot read them after that: back up `PSP/SAVEDATA` first.
 
@@ -1467,8 +1480,8 @@ throughout the game were still pending.
 
 - Sponsor-screen and audio-bank ownership problems found in earlier test kits.
 
-[Unreleased]: https://github.com/jussimir-labs/OpenUG2-PSP/compare/v0.4.2...HEAD
-[0.4.2]: https://github.com/jussimir-labs/OpenUG2-PSP/releases/tag/v0.4.2
+[Unreleased]: https://github.com/jussimir-labs/OpenUG2-PSP/compare/v0.4.2.1...HEAD
+[0.4.2.1]: https://github.com/jussimir-labs/OpenUG2-PSP/releases/tag/v0.4.2.1
 [0.4.1]: https://github.com/jussimir-labs/OpenUG2-PSP/releases/tag/v0.4.1
 [0.3.1]: https://github.com/jussimir-labs/OpenUG2-PSP/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/jussimir-labs/OpenUG2-PSP/compare/v0.2.6...v0.3.0
@@ -1720,3 +1733,5 @@ throughout the game were still pending.
 [#275]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/275
 [#304]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/304
 [#305]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/305
+[#313]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/313
+[#315]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/315

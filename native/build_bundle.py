@@ -451,6 +451,15 @@ def project_files(out):
         shutil.copy2(src, dst)
 
 
+def update_version(out):
+    """The version the launcher compares and installs: X.Y.Z[-pre] only. A
+    hotfix with a fourth number (0.4.2.1) gives in "update_version" one that
+    launchers already installed can read (0.4.3-0.4.2.1: after 0.4.2, before
+    0.4.3); the update page's release is tagged with it."""
+    release = json.loads((out / "eboot/release.json").read_text())
+    return release.get("update_version") or release.get("version", "0.1.0")
+
+
 def seal(out, target, py, runtime_source):
     """bundle.json and PACKAGE-INFO.json over the package's files."""
     files = {
@@ -465,7 +474,7 @@ def seal(out, target, py, runtime_source):
         "generator_commit": subprocess.check_output(
             ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
         ).strip(),
-        "generator_version": json.loads((out / "eboot/release.json").read_text()).get("version", "0.1.0"),
+        "generator_version": update_version(out),
         "platform": target,
         "python": py,
         "candidate": json.loads((out / "eboot/release.json").read_text())["candidate"],
@@ -766,7 +775,7 @@ def build(args):
         "generator_commit": subprocess.check_output(
             ["git", "rev-parse", "HEAD"], cwd=ROOT, text=True
         ).strip(),
-        "generator_version": json.loads((out / "eboot/release.json").read_text()).get("version", "0.1.0"),
+        "generator_version": update_version(out),
         "platform": target,
         "python": py.relative_to(out).as_posix(),
         "candidate": json.loads((out / "eboot/release.json").read_text())["candidate"],

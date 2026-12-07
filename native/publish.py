@@ -89,9 +89,10 @@ def main(argv=None):
     parser.add_argument('--repo', default=REPOSITORY)
     parser.add_argument('--check-only', action='store_true')
     parser.add_argument('--clobber', action='store_true', help='replace existing attachments after all checks pass')
+    parser.add_argument('--updates-tag', help='its release there, when the launchers need another number (release.json update_version)')
     parser.add_argument('--updates', action='store_true', help='also upload the same ZIP and checksum files to ' + UPDATES)
     args = parser.parse_args(argv)
-    if not re.fullmatch(r'v\d+\.\d+\.\d+(?:[-.][A-Za-z0-9.]+)?', args.tag):
+    if not all(re.fullmatch(r'v\d+\.\d+\.\d+(?:[-.][A-Za-z0-9.]+)?', t) for t in (args.tag, args.updates_tag or args.tag)):
         parser.error('Provide a version tag')
     staging = tempfile.TemporaryDirectory(prefix='nfsu2-updates-')
     try:
@@ -112,7 +113,7 @@ def main(argv=None):
             command.append('--clobber')
         subprocess.run(command, env=env, check=True)
         if updates:
-            command = ['gh', 'release', 'upload', args.tag, *map(str, updates), '--repo', UPDATES]
+            command = ['gh', 'release', 'upload', args.updates_tag or args.tag, *map(str, updates), '--repo', UPDATES]
             if args.clobber:
                 command.append('--clobber')
             subprocess.run(command, env=env, check=True)
