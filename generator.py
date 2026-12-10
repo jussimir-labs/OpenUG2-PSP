@@ -11,7 +11,7 @@ import hmac
 import json
 import mimetypes
 import os
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 import re
 import secrets
 import shutil
@@ -21,7 +21,7 @@ import sys
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
 import webbrowser
 
 ROOT = Path(__file__).resolve().parent
@@ -60,33 +60,87 @@ def python_runtime(root=ROOT):
     return sys.executable
 
 
+def clean_path_input(value, *, nt=None):
+    """Normalize a typed or pasted path (whitespace, Copy-as-path quotes, and file:// URIs)."""
+    if not isinstance(value, str):
+        return ''
+    if nt is None:
+        nt = os.name == 'nt'
+    text = value.strip()
+    while len(text) >= 2 and text[0] == text[-1] and text[0] in ('"', "'"):
+        text = text[1:-1].strip()
+    if nt:
+        # Windows filenames cannot contain '"', so strip stray edge quotes too.
+        text = text.strip('"').strip()
+    if text.lower().startswith('file://'):
+        parsed = urlsplit(text)
+        raw_path = unquote(parsed.path or '')
+        if nt:
+            if parsed.netloc and parsed.netloc.lower() != 'localhost':
+                text = '\\\\' + parsed.netloc + raw_path.replace('/', '\\')
+            else:
+                if len(raw_path) >= 3 and raw_path[0] == '/' and raw_path[2] == ':':
+                    raw_path = raw_path[1:]
+                text = raw_path.replace('/', '\\')
+        else:
+            text = raw_path
+    elif not nt and '\\ ' in text and not Path(text).expanduser().exists():
+        unescaped = text.replace('\\ ', ' ')
+        if Path(unescaped).expanduser().exists():
+            text = unescaped
+    return text.strip()
+
+
 def validate_paths(iso, output, root=ROOT):
     root = native_runtime.local_path(root)
-    if not isinstance(iso, str) or not isinstance(output, str) or not iso.strip() or not output.strip():
+    iso_text = clean_path_input(iso)
+    output_text = clean_path_input(output)
+    if not iso_text or not output_text:
         raise UserError('Choose your ISO and output folder.')
-    disc, out = native_runtime.local_path(iso), native_runtime.local_path(output)
-    if not disc.is_file() or disc.suffix.lower() != '.iso':
+    if os.name == 'nt' and (re.fullmatch(r'[A-Za-z]:', iso_text) or re.fullmatch(r'[A-Za-z]:', output_text)):
+        raise UserError('Enter a full Windows path including the folder or file name (for example D:\\NFSU2-PSP).')
+    try:
+        disc, out = native_runtime.local_path(iso_text), native_runtime.local_path(output_text)
+        if disc.is_dir():
+            raise UserError('The ISO path points to a folder. Choose your Underground 2 .iso file.')
+        if not disc.exists():
+            raise UserError('The ISO file could not be found. Check the full path and filename.')
+        iso_is_file = disc.is_file()
+    except UserError:
+        raise
+    except (OSError, ValueError) as exc:
+        raise UserError(f'Invalid path or inaccessible drive ({exc}). Check the full ISO and output paths.') from exc
+    if not iso_is_file or disc.suffix.lower() != '.iso':
         raise UserError('Choose a complete US Underground 2 .iso file.')
     if out == root or out in root.parents or disc == out or out in disc.parents:
         raise UserError('Choose an output folder separate from the tool and ISO.')
     for tool in {root, LAUNCHER_ROOT} - {None}:
-        if out == tool or (tool in out.parents and out.relative_to(tool).parts[0] not in {'output', 'saida'}):
+        if out == tool or (tool in out.parents and out.relative_to(tool).parts[0].lower() not in {'output', 'saida'}):
             raise UserError('Inside the tool, use the output folder. Otherwise choose an external output folder.')
-    if out.exists():
-        if not out.is_dir():
-            raise UserError('The output must be a folder.')
-        if any(out.iterdir()) and not (out / '.nfsu2-psp-build').is_file():
-            raise UserError('This folder already contains files. Choose a new folder; nothing will be deleted.')
-        if (out / 'PSP').exists() and not previous_generation(out):
-            raise UserError('This output already contains a PSP folder. Keep it and choose a new output.')
-        if any((p.is_symlink() or getattr(p, 'is_junction', lambda: False)()) and p.is_dir() for p in out.rglob('*')):
-            raise UserError('The output contains a linked folder. Choose a new output to keep external files untouched.')
-        if any(out.rglob('SAVEDATA')) or any(out.rglob('*.sav')):
-            raise UserError('The output contains saves. Choose another folder; your saves will be preserved.')
-    parent = out
-    while not parent.exists():
-        parent = parent.parent
-    if shutil.disk_usage(parent).free < 12 * 10**9:
+    try:
+        if out.exists():
+            if not out.is_dir():
+                raise UserError('The output must be a folder.')
+            if any(out.iterdir()) and not (out / '.nfsu2-psp-build').is_file():
+                raise UserError('This folder already contains files. Choose a new folder; nothing will be deleted.')
+            if (out / 'PSP').exists() and not previous_generation(out):
+                raise UserError('This output already contains a PSP folder. Keep it and choose a new output.')
+            if any((p.is_symlink() or getattr(p, 'is_junction', lambda: False)()) and p.is_dir() for p in out.rglob('*')):
+                raise UserError('The output contains a linked folder. Choose a new output to keep external files untouched.')
+            if any(out.rglob('SAVEDATA')) or any(out.rglob('*.sav')):
+                raise UserError('The output contains saves. Choose another folder; your saves will be preserved.')
+        parent = out
+        while not parent.exists():
+            next_parent = parent.parent
+            if next_parent == parent:
+                raise UserError('The destination drive or parent folder does not exist. Choose an existing drive.')
+            parent = next_parent
+        free_bytes = shutil.disk_usage(parent).free
+    except UserError:
+        raise
+    except OSError as exc:
+        raise UserError(f'The output folder or drive could not be accessed ({exc}).') from exc
+    if free_bytes < 12 * 10**9:
         raise UserError('The destination needs at least 12 GB free for conversion.')
     return disc, out
 
@@ -180,46 +234,304 @@ def detect_source(iso, requested, root=ROOT):
     return source.name
 
 
-def powershell_output(script):
+_ACTIVE_PICKER_LOCK = threading.Lock()
+_ACTIVE_PICKER = None
+
+
+def _win32_api():
+    if os.name != 'nt':
+        return None
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.WinDLL('user32', use_last_error=True)
+    kernel32 = ctypes.WinDLL('kernel32', use_last_error=True)
+    wndenumproc = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+
+    kernel32.GetCurrentThreadId.argtypes = []
+    kernel32.GetCurrentThreadId.restype = wintypes.DWORD
+
+    user32.AllowSetForegroundWindow.argtypes = [wintypes.DWORD]
+    user32.AllowSetForegroundWindow.restype = wintypes.BOOL
+
+    user32.GetForegroundWindow.argtypes = []
+    user32.GetForegroundWindow.restype = wintypes.HWND
+
+    user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.DWORD)]
+    user32.GetWindowThreadProcessId.restype = wintypes.DWORD
+
+    user32.AttachThreadInput.argtypes = [wintypes.DWORD, wintypes.DWORD, wintypes.BOOL]
+    user32.AttachThreadInput.restype = wintypes.BOOL
+
+    user32.SetWindowPos.argtypes = [
+        wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, wintypes.UINT,
+    ]
+    user32.SetWindowPos.restype = wintypes.BOOL
+
+    user32.BringWindowToTop.argtypes = [wintypes.HWND]
+    user32.BringWindowToTop.restype = wintypes.BOOL
+
+    user32.SetForegroundWindow.argtypes = [wintypes.HWND]
+    user32.SetForegroundWindow.restype = wintypes.BOOL
+
+    user32.SetActiveWindow.argtypes = [wintypes.HWND]
+    user32.SetActiveWindow.restype = wintypes.HWND
+
+    user32.IsWindowVisible.argtypes = [wintypes.HWND]
+    user32.IsWindowVisible.restype = wintypes.BOOL
+
+    user32.IsIconic.argtypes = [wintypes.HWND]
+    user32.IsIconic.restype = wintypes.BOOL
+
+    user32.ShowWindow.argtypes = [wintypes.HWND, ctypes.c_int]
+    user32.ShowWindow.restype = wintypes.BOOL
+
+    user32.GetWindowRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
+    user32.GetWindowRect.restype = wintypes.BOOL
+
+    user32.GetLastActivePopup.argtypes = [wintypes.HWND]
+    user32.GetLastActivePopup.restype = wintypes.HWND
+
+    user32.EnumWindows.argtypes = [wndenumproc, wintypes.LPARAM]
+    user32.EnumWindows.restype = wintypes.BOOL
+
+    return type('Win32', (), {
+        'ctypes': ctypes,
+        'wintypes': wintypes,
+        'WNDENUMPROC': wndenumproc,
+        'user32': user32,
+        'kernel32': kernel32,
+        'HWND_TOPMOST': ctypes.c_void_p(-1),
+        'ASFW_ANY': 0xFFFFFFFF,
+        'SWP_NOSIZE': 0x0001,
+        'SWP_NOMOVE': 0x0002,
+        'SWP_SHOWWINDOW': 0x0040,
+        'SW_RESTORE': 9,
+    })()
+
+
+def allow_set_foreground_window(win32=None):
+    try:
+        api = win32 or _win32_api()
+        if api:
+            api.user32.AllowSetForegroundWindow(api.ASFW_ANY)
+    except OSError:
+        pass
+
+
+def find_process_windows(pid, win32):
+    """Return visible (dialogs, owners) owned by pid so small 1x1 owners do not mask the real dialog."""
+    dialogs, owners = [], []
+    seen = set()
+
+    def record(hwnd):
+        if not hwnd or hwnd in seen or not win32.user32.IsWindowVisible(hwnd):
+            return
+        seen.add(hwnd)
+        rect = win32.wintypes.RECT()
+        if win32.user32.GetWindowRect(hwnd, win32.ctypes.byref(rect)):
+            width = rect.right - rect.left
+            height = rect.bottom - rect.top
+        else:
+            width = height = 0
+        if width > 16 and height > 16:
+            dialogs.append(hwnd)
+        else:
+            owners.append(hwnd)
+
+    def visit(hwnd, _lparam):
+        win_pid = win32.wintypes.DWORD(0)
+        win32.user32.GetWindowThreadProcessId(hwnd, win32.ctypes.byref(win_pid))
+        if win_pid.value == pid:
+            popup = win32.user32.GetLastActivePopup(hwnd)
+            if popup and popup != hwnd:
+                record(popup)
+            record(hwnd)
+        return True
+
+    cb = win32.WNDENUMPROC(visit)
+    win32.user32.EnumWindows(cb, 0)
+    return dialogs, owners
+
+
+def bring_window_to_front(hwnd, win32):
+    """Ensure a Windows dialog appears topmost above the browser and receives active focus."""
+    if not hwnd or not win32:
+        return False
+    u32 = win32.user32
+    if u32.IsIconic(hwnd):
+        u32.ShowWindow(hwnd, win32.SW_RESTORE)
+    fg = u32.GetForegroundWindow()
+    cur_tid = win32.kernel32.GetCurrentThreadId()
+    fg_tid = u32.GetWindowThreadProcessId(fg, None) if fg else 0
+    dlg_tid = u32.GetWindowThreadProcessId(hwnd, None)
+    attached = []
+    for tid in (fg_tid, dlg_tid):
+        if tid and tid != cur_tid and tid not in attached:
+            if u32.AttachThreadInput(cur_tid, tid, True):
+                attached.append(tid)
+    try:
+        flags = win32.SWP_NOMOVE | win32.SWP_NOSIZE | win32.SWP_SHOWWINDOW
+        u32.SetWindowPos(hwnd, win32.HWND_TOPMOST, 0, 0, 0, 0, flags)
+        u32.BringWindowToTop(hwnd)
+        u32.SetForegroundWindow(hwnd)
+        u32.SetActiveWindow(hwnd)
+    finally:
+        for tid in reversed(attached):
+            u32.AttachThreadInput(cur_tid, tid, False)
+    return True
+
+
+def promote_process_dialog(proc, win32=None, timeout=5.0, interval=0.05):
+    """Watch a newly spawned picker process and force its native dialog topmost + foreground."""
+    win32 = win32 or _win32_api()
+    if not win32:
+        return False
+    deadline = time.monotonic() + timeout
+    promoted_owner = False
+    while proc.poll() is None and time.monotonic() < deadline:
+        dialogs, owners = find_process_windows(proc.pid, win32)
+        if dialogs:
+            for hwnd in dialogs:
+                bring_window_to_front(hwnd, win32)
+            # Re-assert once after dialog initialization completes in case Windows resets Z-order.
+            time.sleep(min(0.15, max(0.0, deadline - time.monotonic())))
+            if proc.poll() is None:
+                dialogs_again, _ = find_process_windows(proc.pid, win32)
+                for hwnd in dialogs_again or dialogs:
+                    bring_window_to_front(hwnd, win32)
+            return True
+        if owners and not promoted_owner:
+            for hwnd in owners:
+                bring_window_to_front(hwnd, win32)
+            promoted_owner = True
+        time.sleep(interval)
+    return False
+
+
+def cancel_active_picker():
+    with _ACTIVE_PICKER_LOCK:
+        active = _ACTIVE_PICKER
+    if active is None:
+        return False
+    proc, cancel_event = active
+    cancel_event.set()
+    if proc.poll() is None:
+        try:
+            proc.terminate()
+        except OSError:
+            pass
+    return True
+
+
+def windows_picker_script(folder):
+    """Build a PowerShell WinForms picker owned by a TopMost invisible form on the cursor's screen."""
+    klass = 'FolderBrowserDialog' if folder else 'OpenFileDialog'
+    prop = 'SelectedPath' if folder else 'FileName'
+    config = (
+        "$d.Description='NFSU2 PSP - Choose an output parent folder'; $d.ShowNewFolderButton=$true;"
+        if folder else
+        "$d.Title='NFSU2 PSP - Select your ISO'; $d.Filter='ISO (*.iso)|*.iso'; $d.RestoreDirectory=$true;"
+    )
+    return (
+        "Add-Type -AssemblyName System.Windows.Forms; "
+        "Add-Type -AssemblyName System.Drawing; "
+        "[System.Windows.Forms.Application]::EnableVisualStyles(); "
+        "$owner=New-Object System.Windows.Forms.Form; "
+        "$owner.Text='NFSU2 PSP'; "
+        "$owner.ShowInTaskbar=$false; "
+        "$owner.FormBorderStyle=[System.Windows.Forms.FormBorderStyle]::None; "
+        "$owner.Size=New-Object System.Drawing.Size(1,1); "
+        "$owner.Opacity=0; "
+        "$owner.TopMost=$true; "
+        "try{"
+        "$wa=[System.Windows.Forms.Screen]::FromPoint([System.Windows.Forms.Cursor]::Position).WorkingArea; "
+        "$owner.StartPosition=[System.Windows.Forms.FormStartPosition]::Manual; "
+        "$owner.Location=New-Object System.Drawing.Point([int]($wa.X+$wa.Width/2),[int]($wa.Y+$wa.Height/2))"
+        "}catch{$owner.StartPosition=[System.Windows.Forms.FormStartPosition]::CenterScreen}; "
+        f"$d=New-Object System.Windows.Forms.{klass}; {config} "
+        "try{"
+        "$owner.Show(); $owner.BringToFront(); $owner.Activate(); "
+        f"if($d.ShowDialog($owner) -eq [System.Windows.Forms.DialogResult]::OK){{[Console]::Write($d.{prop})}}"
+        "}finally{$d.Dispose(); $owner.Dispose()}"
+    )
+
+
+def powershell_output(script, *, promote_foreground=False, track_picker=False):
     """Use UTF-8 stdout even on Windows profiles with a legacy console code page."""
+    global _ACTIVE_PICKER
     script = '[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); ' + script
     encoded = base64.b64encode(script.encode('utf-16le')).decode('ascii')
     executable = str(Path(os.environ.get('SystemRoot', r'C:\Windows')) / 'System32/WindowsPowerShell/v1.0/powershell.exe') if os.name == 'nt' else 'powershell.exe'
-    return subprocess.run([executable, '-NoProfile', '-STA', '-EncodedCommand', encoded],
-                          capture_output=True, text=True, encoding='utf-8')
+    cmd = [executable, '-NoProfile', '-STA', '-EncodedCommand', encoded]
+    kwargs = dict(stdin=subprocess.DEVNULL, text=True, encoding='utf-8', errors='replace')
+    if os.name == 'nt':
+        kwargs['creationflags'] = getattr(subprocess, 'CREATE_NO_WINDOW', 0)
+    if not promote_foreground and not track_picker:
+        return subprocess.run(cmd, capture_output=True, **kwargs)
+    if track_picker:
+        cancel_active_picker()
+    if promote_foreground and os.name == 'nt':
+        allow_set_foreground_window()
+    cancel_event = threading.Event()
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, **kwargs)
+    if track_picker:
+        with _ACTIVE_PICKER_LOCK:
+            _ACTIVE_PICKER = (proc, cancel_event)
+    watcher = None
+    if promote_foreground and os.name == 'nt':
+        watcher = threading.Thread(target=promote_process_dialog, args=(proc,), daemon=True)
+        watcher.start()
+    try:
+        stdout, stderr = proc.communicate()
+    finally:
+        if watcher is not None:
+            watcher.join(timeout=0.2)
+        if track_picker:
+            with _ACTIVE_PICKER_LOCK:
+                if _ACTIVE_PICKER is not None and _ACTIVE_PICKER[0] is proc:
+                    _ACTIVE_PICKER = None
+    if cancel_event.is_set():
+        return subprocess.CompletedProcess(cmd, 0, '', '')
+    return subprocess.CompletedProcess(cmd, proc.returncode, stdout or '', stderr or '')
 
 
 def native_pick(kind):
     """An OS picker avoids copying a multi-GB ISO into a browser upload."""
     folder = kind == 'output'
     wsl = bool(os.environ.get('WSL_DISTRO_NAME'))
-    if sys.platform == 'darwin':
-        action = 'choose folder' if folder else 'choose file'
-        script = 'POSIX path of (' + action + ' with prompt "NFSU2 PSP — ' + ('Choose an output parent folder' if folder else 'Select your ISO') + '")'
-        result = subprocess.run(['osascript', '-e', script], capture_output=True, text=True)
-    elif os.name == 'nt' or wsl:
-        klass = 'FolderBrowserDialog' if folder else 'OpenFileDialog'
-        prop = 'SelectedPath' if folder else 'FileName'
-        script = 'Add-Type -AssemblyName System.Windows.Forms; $d=New-Object System.Windows.Forms.' + klass + '; '
-        if not folder:
-            script += '$d.Filter="ISO (*.iso)|*.iso"; '
-        script += 'if($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK){[Console]::Write($d.' + prop + ')}'
-        result = powershell_output(script)
-    elif shutil.which('zenity'):
-        args = ['zenity', '--file-selection', '--title=NFSU2 PSP']
-        if folder:
-            args.append('--directory')
-        result = subprocess.run(args, capture_output=True, text=True)
-    elif shutil.which('kdialog'):
-        result = subprocess.run(['kdialog', '--getexistingdirectory' if folder else '--getopenfilename', str(Path.home())], capture_output=True, text=True)
-    else:
-        raise UserError('A file picker is unavailable. Paste the full path in the field. On Linux, zenity or kdialog provide a picker.')
+    windows_host = os.name == 'nt' or wsl
+    try:
+        if sys.platform == 'darwin':
+            action = 'choose folder' if folder else 'choose file'
+            script = 'POSIX path of (' + action + ' with prompt "NFSU2 PSP — ' + ('Choose an output parent folder' if folder else 'Select your ISO') + '")'
+            result = subprocess.run(['osascript', '-e', script], capture_output=True, text=True)
+        elif windows_host:
+            script = windows_picker_script(folder)
+            result = powershell_output(script, promote_foreground=(os.name == 'nt'), track_picker=True)
+        elif shutil.which('zenity'):
+            args = ['zenity', '--file-selection', '--title=NFSU2 PSP']
+            if folder:
+                args.append('--directory')
+            result = subprocess.run(args, capture_output=True, text=True)
+        elif shutil.which('kdialog'):
+            result = subprocess.run(['kdialog', '--getexistingdirectory' if folder else '--getopenfilename', str(Path.home())], capture_output=True, text=True)
+        else:
+            raise UserError('A file picker is unavailable. Paste the full path in the field. On Linux, zenity or kdialog provide a picker.')
+    except OSError as exc:
+        raise UserError(f'System dialog failed to start ({exc}).') from exc
+    if windows_host and result.returncode:
+        lines = [line.strip() for line in (result.stderr or result.stdout or '').splitlines() if line.strip()]
+        detail = f': {lines[-1]}' if lines else '.'
+        raise UserError('System dialog failed' + detail)
     if result.returncode or not result.stdout.strip():
         return None
     path = result.stdout.strip()
     if wsl:
         path = subprocess.check_output(['wslpath', '-u', path], text=True).strip()
-    return str(Path(path) / 'NFSU2-PSP') if folder else path
+    if folder:
+        return str((PureWindowsPath(path) if os.name == 'nt' else Path(path)) / 'NFSU2-PSP')
+    return path
 
 
 def open_local(path):
@@ -246,7 +558,7 @@ class Application:
         self.data = dict(status='idle', stage='preparation', progress=None, progress_kind='none',
                          message='Choose your ISO to get started.', logs=[], job={}, preflight=None,
                          result=None, busy=False, can_resume=False, update_failed=False,
-                         default_output=str((LAUNCHER_ROOT or root) / 'output'))
+                         os_name=os.name, default_output=str((LAUNCHER_ROOT or root) / 'output'))
         self.data['build'] = json.loads((root / 'eboot/release.json').read_text())
         self.data['suggested_update'] = suggested_update(self.data['build'].get('version'))
         self.log_path = root / '.tools/browser-generator.log'
@@ -308,6 +620,7 @@ class Application:
                 if source not in ('auto', 'xbox', 'ps2'):
                     raise UserError('Invalid source.')
                 self.data['job'] = dict(iso=str(disc), output=str(out), source=source, psp_iso=values.get('psp_iso') is not False)
+            cancel_active_picker()
             self.cancelled.clear()
             self.log_broken = False
             self.started = time.monotonic()
@@ -564,6 +877,7 @@ def handler_for(app, token):
                 elif path == '/api/shutdown':
                     if app.state()['busy']:
                         raise UserError('Cancel the active job and wait before closing the helper.')
+                    cancel_active_picker()
                     self.send(200, dict(ok=True))
                     threading.Thread(target=self.server.shutdown, daemon=True).start()
                     return
@@ -580,7 +894,8 @@ def handler_for(app, token):
                 self.send(200, dict(ok=True))
             except (UserError, ValueError) as exc:
                 self.send(400, dict(error=str(exc)))
-            except Exception:
+            except Exception as exc:
+                app.log(f'Unexpected helper error: {type(exc).__name__}: {exc}')
                 self.send(500, dict(error='This action could not be completed. Check the local log.'))
     return Handler
 
@@ -631,6 +946,7 @@ def main():
         while app.state()['busy']:
             time.sleep(.1)
     finally:
+        cancel_active_picker()
         server.server_close()
         lease.close()
 

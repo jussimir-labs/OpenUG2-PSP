@@ -18,6 +18,66 @@ lines; please include it when you report a problem. Test builds carry a suffix, 
 
 ## [Unreleased]
 
+## [0.4.3] - 2026-12-10 — Black Betty
+
+EA Trax: *Black Betty*, SpiderBait.
+
+Crisper menus across Bayview, **Free Run** in Quick Race, cleaner D-Pad and analog steering,
+repaired headlights, shadows, brakes and car paint, and a major round of stability fixes across
+both **PSP-1000** and extended-memory PSPs from your open beta reports.
+
+A new game executable and updated converted data: update your earlier output folder with the
+**0.4.3** generator (same ISO) or generate into a new folder, and install the complete
+`PSP/GAME/NFSU2VIEW` folder (or the new `NFSU2-PSP.iso`). Compared to **0.4.2.1**, this release
+adds the shared UI font bank (`ui-fonts.n2fm`) and per-screen menu mipmaps (`.n2um`) and updates
+converted car/garage packages (`parts-*.n2op`, `garage.n2gr`), Bayview city/ramp barriers
+(`city.n2cy`), Shipyard rain shelter (`rain.n2rr`), and Quick Race mode emblems (`qrmode.n2ui`).
+Your version 17 saves from **0.4.2 / 0.4.2.1** carry over unchanged; back up `PSP/SAVEDATA` first
+as usual.
+
+### Added
+
+- **Free Run mode in Quick Race** ([#206]): Added **Free Run** to the Quick Race mode selector. Choose **Free Run**, configure **Traffic Level** (**Off**, **Minimum**, **Medium**, or **High**), pick any stock or **My Cars** ride and transmission, and explore all of Bayview with street traffic and roaming **Outrun** rivals without altering your Career progress, bank, or saves. Pausing lets you **Return to Free Run**, change options, or **Quit to Main Menu**.
+
+### Fixed
+
+- **Cleaner rival racing and traffic avoidance on Tunnel Construction and sloped drags**: Fixed three Drag AI issues where rivals could attempt lane changes through solid medians or tunnel dividers, scrape curved tunnel walls where lanes step sharply, or spot oncoming traffic too late on steep downhill grades. All rivals now complete **Tunnel Construction** cleanly with zero stuck resets or wrongful wrecks across both PSP-1000 and extended-memory profiles, with no regressions on the other Bayview drag courses.
+- **Crisper menu text and UI icons across all screens on extended-memory PSPs** ([#245]): Rebuilt every UI font into a single shared 8-bit white-matte font bank (`ui-fonts.n2fm`) with isolated per-glyph Lanczos3 trilinear mipmaps and added RGB-dilated trilinear mipmaps for menu icons and logos in per-screen `.n2um` files (automatically enabled on PSP-2000/3000/Go/Street and bypassed on PSP-1000 to preserve 100% of compact city streaming headroom), eliminating jagged, broken strokes and dark halo fringes when 640×480 menus scale down to 480×272.
+- **Smoother Car Specialties browsing and safer ISO High Memory headroom** ([#298]):
+  - Previewing draw-time-only Car Specialties items (**Custom Gauges**, **Neon**, **Headlight Bulbs**, **Nitrous Purge**, **Hydraulics**, and **Doors**) now updates the car immediately without reloading the full 3D car model or churning showroom memory.
+  - Capped the Partition 2 savedata headroom cushion on tighter High Memory `.iso` launches so the game stays safely above the 32 MiB extended-memory threshold while keeping the full 2 MiB cushion on standard Memory Stick Game Folder launches.
+- **Improved race steering control on both the D-Pad and analog stick** ([#312]):
+  - Added a smooth progressive steering ramp for the **D-Pad** during regular races and Free Roam so quick lane corrections and mid-speed turns no longer slam straight to full lock in a single frame and kick the rear into unwanted drifts, while keeping instant zero-on-release centering, instant counter-steer reversals, and unchanged Drag lane changes.
+  - Set **Options > Controls > Stick Dead Zone** to **PS2 (16%)** by default (matching the original PS2 DualShock 2's 20/128 linearly rescaled dead zone and hysteresis), preventing worn or slightly off-center PSP analog nubs from pulling the car to the right on straights and smoothing fine steering inputs near center.
+- **Highway Drags on PSP-1000 and Reverse Drag lane tracking** ([#247]):
+  - Enclosed-world Drags (such as the Coal Harbor freeway events) now use the PSP-1000's 384 KiB fixed road ring buffer instead of pinning ~5 MiB of road data in main memory, eliminating multi-second loading holds and disappearing freeway geometry on PSP-1000 in both Quick Race and Career (with compact course fallback and collision-first grid setup on closed Street X, Drift, and URL circuits).
+  - Reversing a Drag event in Quick Race now mirrors the four-lane geometry and recomputes ahead lane-change hints in the reversed direction so cars stay in the open lanes past harbor bridge dividers and rail-yard hazards instead of pulling into barriers along the old forward lane layout.
+- **Career garage car select now matches the original prompts and dialogs** ([#314]). Removed the extra *"In your garage: X to drive it"* overlay and *"Your Car"* / *"In Your Garage"* bottom prompts in Career Car Select so the bottom legend keeps **Select Car**, choosing your current car displays *"You're already driving your <Car>!"* (**OK**), and choosing another garage car asks *"Do you want to drive your <New> instead of your <Current>?"* (**Yes / No**, defaulting to **No**) before returning to **The Garage**.
+- **Main Menu and frontend keep Rachel's 350Z until resuming Career** ([#297]). Loading or switching a saved profile, visiting Profile Manager, or returning to the Main Menu no longer shows your Career car prematurely on the Main Menu turntable — Rachel's Nissan 350Z remains displayed across non-career menus until you enter **Resume Career** / **The Garage**.
+- **Fixed floating world icon scaling and aspect ratio** ([#303]): Corrected texture vertical coordinate scaling on 3D floating markers (race events, performance/customization shops, garages, Outrun/Showcase challenges, info tips, and Bank pickups) so floating emblems render with crisp 2:1 proportions instead of appearing vertically squashed.
+- **Restored Quick Race mode selection icons** ([#206]): Replaced track-list thumbnails (`TRACK_ICON_*`, which included play and completion marks and pushed artwork off-center) with the original mode emblems, centered properly inside the mode selector slots.
+- **Rachel's 350Z and performance brakes now fit all four wheels cleanly with green/body-colored calipers** ([#212]): Upgraded brakes (**Street**, **Pro**, and **Extreme**) now replace both front and rear stock brake assemblies instead of only the front axle, orient discs and calipers outward at every angle without clipping or dark cutout halos, and default unpainted calipers to your car's body paint until customized in the Paint Shop (giving Rachel Teller's **Nissan 350Z** green calipers matching the original game).
+- **Custom Trunk Layout interior panels now pick up your car's body paint** ([#316]): Fixed the **Custom Layout** audio housing in **Car Specialties > Trunk Audio** rendering dark inside the trunk (such as on the **Honda Civic**), so its painted interior panels match the car's paint and lighting like **Tuned Layout** and the original PS2 version.
+- **Start grid: spectators no longer appear inside or in front of the cars at countdown** ([#91]). Every race mode and start animation (including four-wide Sprints, bridge/freeway Drags, Circuits, and the hydraulic-bounce intro) now hands the cars cleanly to the countdown where the intro placed them, highway tracks aligned onto the course move both the grid and the crowd together, and Quick Race Drags with fewer than four cars lock onto the inner lanes matching their starting slots.
+- Fixed Visual Rating not displaying or updating when previewing and installing Car Specialties upgrades (Nitrous Purge, Doors, Hydraulics, Custom Gauges, Trunk Audio Layouts and components, Engine/Trunk/Underglow Neon, Lights, and Split Hoods), and reverting to Stock now recalculates the star rating accurately ([#302]).
+- **Show Off in photo shoots now opens the actual doors and strengthens the viewfinder border** ([#309]):
+  - Fixed Show Off during Showcase photo shoots so the car's door body panels, interior door trim, and door decals swing or lift together with the windows and mirrors across Stock, Scissor, and Suicide door styles instead of leaving the doors shut in the body.
+  - Darkened the semi-transparent Showcase viewfinder matte around the magazine frame so the framing border stands out clearly, matching the original game.
+- Pulled the showroom camera back and tilted its aim upward smoothly when an SUV (Cadillac Escalade, Hummer H2, Lincoln Navigator) rolls onto the turntable across the Main Menu, Career Garage, Car Lot, Quick Race Car Select, and customization shops, matching the original game's wider framing and eased return to regular cars (originally left too close, cropping tall SUVs behind the menus) ([#278]).
+- **Fixed brief backward camera flashes while roaming or skimming walls** ([#259]): Prevented stray hardware pad signals on XMB `.iso` launches from momentarily triggering **Look Back**, and kept the chase camera aimed ahead of the car when walls or shop exits pull the camera close.
+- **Preserved your selected camera view after exiting menus, shops, and the Garage** ([#273]): Cycling camera views during Free Roam or races now updates your saved **Options > Player > Camera** preference (**Bumper**, **Hood**, **Close**, **Far**, and PC chase presets) instead of resetting back to **Far** after leaving menus, shops, or the Garage (while returning to your saved view when a **Drift** event ends).
+- **Matched Hood, Bumper, and rearview-mirror roll to your car on banked curves** ([#296]): Fixed the inverted roll direction so the first-person cameras and mirror lean with the car chassis and road banking instead of tilting opposite the car.
+- Fixed invisible barriers blocking the **Coal Harbor Shipyard** hangar opening and jump, and added the Shipyard hangar roof to Bayview's rain shelter zones so rain no longer falls indoors inside the hangar ([#209], [#307]).
+- Fixed invisible barriers across sunken railroad tracks and loading docks in **Coal Harbor West Railyard** as well as open jumps and ramps across Coal Harbor (`H23`, `H28`, `H33`, `J22`), while preserving guardrails along tall viaducts and real map boundaries. Open jumps and track drops clear immediately with the updated executable; regenerate city and weather data with the updated generator to remove the remaining edge walls and indoor Shipyard rain ([#211], [#307]).
+- **Continuous car shadows across street curbs** ([#262]): Fixed car drop shadows breaking or flickering along sidewalk edges when driving over curbs across Bayview. Shadows now render beneath the car chassis and smoothly follow curb lips without cutting underneath the sidewalk or bleeding onto nearby walls.
+- **No more white headlight blocks under your car on elevated highways** ([#264]): Fixed headlight projection on multi-level highway overpasses, crests, and compact-memory PSPs (PSP-1000) so occluded or lower-deck highway road geometry can no longer project bright rectangular light patches onto the asphalt beneath your car, while keeping headlight pools conforming cleanly across hills and uneven roads.
+- **Restored true paint colors on opponent and traffic cars** ([#210]): Toned down the excessive doubled environment reflection and broad white specular glare on nearby opponents and Bayview traffic cars so close cars keep their rich paint colors and match both your own car and distant LOD models.
+- **Fixed the Windows 10 generator file picker and manual path submission** ([#310]): Clicking **Browse** for your ISO or output folder now brings the system file or folder dialog cleanly to the foreground instead of opening it hidden behind the browser window, pasting paths wrapped in quotes (such as Windows Explorer's **Copy as path**) is accepted automatically, manual path entry stays usable while a dialog is open, and invalid paths or unavailable drives now report clear inline messages directly in the form.
+- **Stage transition and story cutscenes play on time across every Career stage** ([#228]). Completing Stage 1 to unlock Beacon Hill, or finishing later URL finales to open Jackson Heights and Coal Harbor, could skip the unlock cutscene when Free Roam memory was fragmented, and Stage 2's first URL could trigger and consume Stage 3's unlock video too early. Cutscenes now free transient street memory before decoding when needed and match the exact career event before firing, while keeping Start/Cross/Circle skip intact.
+- Creating a new profile or opening Load Profile / Load Game no longer hangs on a blank screen and shuts down the PSP ([#269]).
+- Fixed PSP-1000 loading stalls (`LOADING IS TAKING TOO LONG`) when starting early Career events such as Sprint 4101 after Quick Race or Outrun encounters, and prevented Pause, World Map, Career Status, and Options transitions from failing silently back to Free Roam when memory is tight ([#274]).
+- Recovered extra memory headroom in Center City on compact 16 MB PSP-1000 hardware by releasing idle showroom, debrief, menu, and finished Outrun rival assets and trimming distant city blocks under pressure, preventing peaks over 15.8 MB without losing roads or nearby buildings ([#313]).
+
 ## [0.4.2.1] - 2026-12-07 — I Need Speed
 
 **0.4.2.1 is a hotfix and replaces 0.4.2.** It fixes freezes, races that would not load and
@@ -1480,7 +1540,8 @@ throughout the game were still pending.
 
 - Sponsor-screen and audio-bank ownership problems found in earlier test kits.
 
-[Unreleased]: https://github.com/jussimir-labs/OpenUG2-PSP/compare/v0.4.2.1...HEAD
+[Unreleased]: https://github.com/jussimir-labs/OpenUG2-PSP/compare/v0.4.3...HEAD
+[0.4.3]: https://github.com/jussimir-labs/OpenUG2-PSP/releases/tag/v0.4.3
 [0.4.2.1]: https://github.com/jussimir-labs/OpenUG2-PSP/releases/tag/v0.4.2.1
 [0.4.1]: https://github.com/jussimir-labs/OpenUG2-PSP/releases/tag/v0.4.1
 [0.3.1]: https://github.com/jussimir-labs/OpenUG2-PSP/compare/v0.3.0...v0.3.1
@@ -1732,6 +1793,31 @@ throughout the game were still pending.
 [#298]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/298
 [#275]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/275
 [#304]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/304
+[#274]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/274
 [#305]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/305
 [#313]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/313
+[#278]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/278
 [#315]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/315
+[#302]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/302
+[#309]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/309
+[#259]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/259
+[#273]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/273
+[#296]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/296
+[#209]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/209
+[#211]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/211
+[#297]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/297
+[#307]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/307
+[#310]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/310
+[#312]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/312
+[#228]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/228
+[#269]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/269
+[#247]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/247
+[#314]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/314
+[#206]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/206
+[#303]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/303
+[#212]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/212
+[#316]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/316
+[#262]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/262
+[#264]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/264
+[#210]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/210
+[#245]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/245

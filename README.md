@@ -1,11 +1,11 @@
-# NFSU2 PSP — Open Beta, version 0.4.2.1
+# NFSU2 PSP — Open Beta, version 0.4.3
 
 Welcome to the open beta of the native PSP port of *Need for Speed Underground 2*.
 Anyone can download it, play it on a real PSP and report what they find. Thank you for helping test it.
 
 **Start here:** use the **native generator ZIP for your computer**, extract the entire folder,
 and follow the steps below. The packages are on the
-[v0.4.2.1 release](https://github.com/jussimir-labs/OpenUG2-PSP/releases/tag/v0.4.2.1).
+[v0.4.3 release](https://github.com/jussimir-labs/OpenUG2-PSP/releases/tag/v0.4.3).
 Windows x64, Linux x86-64, Apple Silicon and Intel Mac use separate downloads. The original
 [RC21 source kit](https://github.com/jussimir-labs/OpenUG2-PSP/releases/tag/v0.1.0)
 remains available with its older setup requirements.
@@ -19,7 +19,7 @@ use the game's cover art, trailers and EA Trax music, and come with the executab
 Your ISO stays on your computer.
 
 [Release notes](RELEASE_NOTES.md) · [Changelog](CHANGELOG.md) · [Known issues](KNOWN_ISSUES.md) ·
-[Testing and bug reports](docs/TESTING.md) · [Contributing](CONTRIBUTING.md) · [Build the PSP game](docs/GAME_SOURCE.md) · [Roadmap](ROADMAP.md)
+[Testing and bug reports](docs/TESTING.md) · [Contributing](CONTRIBUTING.md) · [Roadmap](ROADMAP.md)
 
 ## Before you begin
 
@@ -112,7 +112,7 @@ desktop's file dialog (KDE or GNOME); without one, paste full paths into the fie
 2. Choose your ISO and a **new, empty output folder**. Keep source detection on **Automatic**.
    The folder picker creates `NFSU2-PSP` inside the selected folder; a typed path is used as entered.
 3. Click **Generate PSP game**. The tool validates the source, reads it directly from the ISO, converts the
-   assets including all 28 movies, and compares the result against the 0.4.2.1 reference.
+   assets including all 28 movies, and compares the result against the 0.4.3 reference.
 4. Wait for successful identity verification. The game is in `<output>/PSP/GAME/NFSU2VIEW`.
    On Windows, Linux and Intel Macs some movies, audio, geometry and racing-line files are reported as
    **equivalent**: the same structure, with bytes rounded differently by an x86 processor. That
@@ -187,7 +187,7 @@ Advanced CLI: `./nfsu2-generator serve --no-browser` starts the same interface w
    **Game → Memory Stick** in the XMB.
 
 **Updating an older beta:** update your previous output folder (above) or generate in a new one, and install the complete result.
-From 0.4.2, only `EBOOT.PBP` changes. From earlier versions, 0.4.2 changed `EBOOT.PBP` and converted data (rebuilt Runway 15 / L4RB and L4RC event tracks and barriers, plus `pack.n2pk`). Copying only the executable leaves older track and barrier data. Saves move to version 17 the first time 0.4.2 writes them, and 0.4.1 cannot read them after that: back up `PSP/SAVEDATA` first.
+From 0.4.2 / 0.4.2.1, 0.4.3 updates `EBOOT.PBP` and converted data (adds `ui-fonts.n2fm` and 68 `.n2um` UI mipmap files inside `pack.n2pk`, updates `qrmode.n2ui`, car/garage packages, Coal Harbor barriers in `city.n2cy`, and Shipyard rain shelter in `rain.n2rr`). Copying only the executable leaves older menu mipmaps, car models, and city barriers. Version 17 saves from 0.4.2 / 0.4.2.1 carry over unchanged (earlier 0.4.1 saves upgrade to version 17 on first write): back up `PSP/SAVEDATA` first.
 Never mix Xbox and PS2 output, and do not delete `PSP/SAVEDATA` when updating.
 
 ### Install as an ISO
@@ -224,20 +224,20 @@ This is an unfinished beta, with known gameplay, visual, audio and performance l
 You do not need an invitation: a free GitHub account is enough to open an issue.
 
 Report one problem per [GitHub issue](https://github.com/jussimir-labs/OpenUG2-PSP/issues/new?template=bug_report.yml).
-Include the version (**0.4.2.1**, on the title screen and above the debug lines; the debug lines can be turned on in **Options → Debug**), device/firmware, game source, car/mode/track, steps, expected
+Include the version (**0.4.3**, on the title screen and above the debug lines; the debug lines can be turned on in **Options → Debug**), device/firmware, game source, car/mode/track, steps, expected
 and actual behavior, and a photo or short video when possible. **L + R + SELECT** writes a
 technical bug file, not a screenshot. Zip the generated `bug-N.n2bug` before attaching it.
 See the [illustrated English guide](docs/bug-reporting-guide-EN.pdf).
 
 ## Build identity
 
-| Item | 0.4.2.1 value |
+| Item | 0.4.3 value |
 | --- | --- |
-| Version | `0.4.2.1` (executable `0.4.2.1`) |
-| Embedded build | `74c962c4` |
-| EBOOT SHA-256 (the download's) | `fe17630a50ba65092641926cd8c1008434aa3cf0df56926ba4205ae8f8c6522a` |
-| Xbox data ID | `570f` |
-| PS2 data ID | `958d` |
+| Version | `0.4.3` (executable `0.4.3`) |
+| Embedded build | `f455c95e` |
+| EBOOT SHA-256 (the download's) | `ebfe4a18a027a0fcda857964b6a480e6cc33943ef4f87896ca41496f8cea9e78` |
+| Xbox data ID | `e127` |
+| PS2 data ID | `3444` |
 | Memory profile | Chosen at boot: extended (32 MB or more) or compact (PSP-1000) |
 
 These values identify the kit; you do not need to calculate hashes to report a bug.

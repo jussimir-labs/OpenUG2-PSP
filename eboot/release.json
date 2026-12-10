@@ -1,27 +1,28 @@
 {
-  "candidate": "beta-v0.4.2.1",
-  "candidate_id": "beta-v0.4.2.1-fe17630a",
-  "release_tag": "v0.4.2.1",
-  "version": "0.4.2.1",
-  "update_version": "0.4.3-0.4.2.1",
-  "game_version": "0.4.2.1",
-  "eboot_sha256": "fe17630a50ba65092641926cd8c1008434aa3cf0df56926ba4205ae8f8c6522a",
-  "eboot_bytes": 5849225,
-  "xmb_art": "the kit's own XMB for 0.4.2: icon (ICON0.PNG), 144x80 icon video (ICON1.PMF) and background (PIC1.PNG) by BananaSplitGamer (beta issue #205), paired with the updated I Need Speed chorus theme audio (SND0.AT3, 193,296 B, valid PSP 6.61 smpl/fact loop bounds) on Jussimir's direction of 03/12/2026; only these exact reviewed sections are allowed (tools/pbp.py KIT_XMB, release_policy.json reviewed_xmb_sets). The generator keeps them, so the card's EBOOT.PBP is the kit's for both sources; PARAM.SFO and DATA.PSP are the build's",
-  "build_id": "74c962c4",
-  "source_commit": "74c962c41118912cb514a97eae11bae3be29ff10",
+  "candidate": "beta-v0.4.3",
+  "candidate_id": "beta-v0.4.3-ebfe4a18",
+  "release_tag": "v0.4.3",
+  "version": "0.4.3",
+  "update_version": "0.4.3",
+  "game_version": "0.4.3",
+  "eboot_sha256": "ebfe4a18a027a0fcda857964b6a480e6cc33943ef4f87896ca41496f8cea9e78",
+  "eboot_bytes": 6363385,
+  "xmb_art": "the kit's own XMB for 0.4.2+: icon (ICON0.PNG), 144x80 icon video (ICON1.PMF) and background (PIC1.PNG) by BananaSplitGamer (beta issue #205), paired with the updated I Need Speed chorus theme audio (SND0.AT3, 193,296 B, valid PSP 6.61 smpl/fact loop bounds) on Jussimir's direction of 03/12/2026; only these exact reviewed sections are allowed (tools/pbp.py KIT_XMB, release_policy.json reviewed_xmb_sets). The generator keeps them, so the card's EBOOT.PBP is the kit's for both sources; PARAM.SFO and DATA.PSP are the build's",
+  "build_id": "f455c95e",
+  "source_commit": "f455c95eb9b75e007549eb7d51384cc4fa94e727",
   "build_flags": [
-    "PGO=use (fresh 3-scene profile from tools/pgo.sh on commit f8da4996)",
+    "PGO=use (3-scene profile from tools/pgo.sh)",
     "LTO=1",
     "RELEASE=0",
-    "PSP_LARGE_MEMORY=1"
+    "PSP_LARGE_MEMORY=1",
+    "GAME_VERSION=0.4.3"
   ],
   "supported_sources": [
     "xbox",
     "ps2"
   ],
   "publication_status": "OPEN_BETA_CANDIDATE",
-  "quality_approval": "Version 0.4.2, prepared on Jussimir's direction to ship the faster native generator (direct ISO reads without extracting ZZDATA, multi-core dynamic scheduling and Rust acceleration, #275), full Drag AI parity and stability fixes (Tunnel Construction 30 fps on PSP-3000, curve rail tracking, Handling error 13 fix, light side-scrapes no longer totaling cars, and Drag Stability Control #304), shop notices above UI and EA Trax (#305), invisible wall fixes in Beacon Hill East (#283) and Runway 15 (#286), real-hardware glass reflection dcache fix, race-intro slope grounding and smooth camera, custom darkened/blurred Rachel background on native Load/Save dialogs, debug overlay boot media tag (ISO/MS0/EF0/HOST), high-memory ISO support (#298) and the I Need Speed chorus XMB theme audio (#205). Checked on the PGO+LTO build in PPSSPPHeadless across the full smoke suite (74 PASS, 3 calibrated REPORT with Free Roam at 99.5% <= 2 vblanks; Drag 4404 and 4201 PASS; all 29 fleet cars and all 28 movies PASS; career-flyby-shop remains a pre-existing scripted failure from 0.4.1; kerbs/career-flow/zones/headlamps-350Z failures were triaged as missing Xbox ZDIR.BIN, stale dist career.n2cr v12, legacy script-77 fixture and menu scrollbar overlap over the 350Z left lens). All 10 career Drags passed 20/20 in the host simulator and Tunnel Construction (4401) measured 99.4% <= 2 vblanks on physical PSP-3000 extended-memory hardware (build f8da4996, 4024 frames, game CPU p50 22.4 ms / p90 25.7 ms). Both PS2 and Xbox full ISO E2E builds (81 steps including all 28 movies) completed on macOS arm64; physical PSP XMB testing of the final 0.4.2 executable and Xbox runtime gameplay remain pending. On 05/12/2026 the generator was synchronized with the development converters for the garage's World Map screen, its icon and region maps (#260), the World Map's red X for hidden categories (#295) and the side mirror and spinner shop prices (#281); both references were regenerated from full ISO conversions with that generator on macOS arm64, and the three were checked in PPSSPPHeadless on this executable with the PS2 output. Not a final release, physical PSP-1000, all-device, full-game, visual-fidelity or stable-30-fps approval. Version 0.4.2.1 is the hotfix Jussimir asked for on 06/12/2026 to replace 0.4.2: it changes only the executable (build 74c962c4), with the PSP-1000 memory fixes of beta issues #315 and #313, and keeps 0.4.2's converted data byte for byte. What is said above about 0.4.2 refers to that version's own executable; the hotfix was checked in PPSSPPHeadless set to the PSP-1000 and to 64 MB, not on a physical PSP.",
+  "quality_approval": "Version 0.4.3 (Black Betty), integrating 28 beta issue fixes plus Tunnel Construction (4401) Drag AI fix: Quick Race Free Run mode and original mode emblems (#206), crisper menu text and UI icon mipmaps via ui-fonts.n2fm and .n2um on extended-memory PSPs (#245), Car Specialties draw-only preview skip and tighter ISO High Memory headroom cushion (#298), D-Pad progressive steering ramp and PS2 16% analog stick dead zone default (#312), PSP-1000 highway Drag fixed ring buffer and Reverse Drag mirrored lanes (#247), Tunnel Construction (4401) and sloped Drag AI wall/median/traffic avoidance (commit f455c95e), Career Car Select original prompts (#314), Rachel's 350Z preserved on non-career menus (#297), floating world icon 2:1 scaling (#303), all-four-wheel brakes and body-colored/green calipers (#212), painted Custom Trunk Layout interior (#316), start-grid crowd alignment (#91), Car Specialties Visual Rating updates (#302), Showcase Show Off open doors and darker viewfinder (#309), wider SUV showroom camera (#278), XMB Look Back flash fix (#259), saved camera preference across menus/shops (#273), Hood/Bumper/mirror roll direction (#296), Coal Harbor Shipyard/Railyard ramp barriers and indoor hangar rain shelter (#209, #211, #307), continuous curb drop shadows (#262), highway headlight projection without lower-deck blocks or slope polygon clipping (#264, commit 5ea7630e), opponent/traffic car paint lighting mathematically calibrated to SPEED2.EXE car.efx + IN_GAME_RIG + per-car LightMaterial at 9.06/10 CIELAB parity without white washout (#210, commit bbdcf9b4), Windows 10 generator file picker foreground and quoted path support (#310), reliable Career stage unlock cutscenes (#228), savedata Load/New Profile hang fix (#269), and PSP-1000 Sprint 4101 / Center City memory stability (#274, #313). Validated on physical PSP-3000 by Jussimir (XMB ISO launch of v0.4.3-rc.3, commit f455c95e) and via 6 automated RAM stress tests on physical PSP-3000 restricted to PSP-1000 24 MiB user + 4 MiB volatile RAM (newcareer 3689f 96.7%, Sprint 4101 8347f 99.0%, City Core 4127 9000f 97.9%, Outrun heavy traffic 3600f 99.5%, Drag 4401 4025f 96.9% 4/4 finished, 32-part custom shops 8521f; 0 admission failures, 0 pauses, 0 audio dropouts), plus PPSSPPHeadless dual-profile validation (--model 1 extended and --model 0 compact: lighting-fixes PASS, career-start-dual PASS, release_flow --dual PASS). Both full PS2 (171 files, 851 packed entries, data_id 3444) and Xbox (173 files, 849 packed entries, data_id e127) E2E ISO conversions completed and self-verified on macOS arm64; physical PSP-1000 XMB/ms0 and Xbox runtime gameplay on physical PSP hardware remain pending external testing. Not a final release, physical PSP-1000, all-device, full-game, visual-fidelity or stable-30-fps approval.",
   "known_issues": [
     "No physical PSP-1000 has run this build: the compact profile was measured on a PSP-3000 limited to PSP-1000 memory and in PPSSPP set to PSP-1000.",
     "Stable 30 fps throughout the whole game is not yet established: Free Roam (99.5% calibrated) and Tunnel Construction Drag (99.4% on physical PSP-3000 extended profile) hold 30 fps, while other races and dense city zones can still drop frames.",
@@ -31,31 +32,30 @@
     "Custom dyno and special presets use the earlier handling path; collisions retain port adaptations.",
     "Materials, visibility, doors, movies and all audio/camera combinations need broader testing.",
     "The original US PS2 disc image has not been independently verified; PAL and other revisions are refused.",
-    "Menu camera height on the stick, shop rooms' own lighting and the Body Shop part browser are still open.",
-    "Playback of the updated I Need Speed chorus SND0.AT3 alongside ICON1.PMF on physical PSP 6.61 XMB awaits final hardware confirmation on 0.4.2 (#205)."
+    "Menu camera height on the stick, shop rooms' own lighting and the Body Shop part browser are still open."
   ],
   "reference_scope": "Full ISO conversions (Xbox and PS2) by this kit's native generator on macOS arm64; the card's EBOOT.PBP is the kit's, with its own XMB, for both sources. Output identity does not establish gameplay quality.",
   "files_by_source": {
-    "ps2": 170,
-    "xbox": 172
+    "ps2": 171,
+    "xbox": 173
   },
   "source_data_ids": {
-    "ps2": "958d",
-    "xbox": "570f"
+    "ps2": "3444",
+    "xbox": "e127"
   },
-  "data_compatibility": "Install the complete output of this generator (update a 0.2.x, 0.3.x, 0.4.0, 0.4.1 or 0.4.2 folder with the same ISO, or generate into a new folder). From 0.4.2, only EBOOT.PBP changes. From earlier versions, 0.4.2 changes EBOOT.PBP and converted data (rebuilt Runway 15 / L4RB & L4RC tracks and event barriers, bar-4302..4306, the World Map's region maps in maps.n2tx, and pack.n2pk with the garage's World Map screen and the shop prices); copying only the EBOOT leaves older track and barrier data. Saves move to version 17 the first time 0.4.2 writes them, and 0.4.1 cannot read them after that: back up your saves first. Do not mix Xbox and PS2 output.",
-  "elf_sha256": "142b76968399b2df56686f8cb77833282275e4897e814f3263d9d57658c36576",
-  "prx_sha256": "8bfce2590423fe309ed8017e6da8f283d02c2813c23aaac2e457d22f9119e8f0",
+  "data_compatibility": "Install the complete output of this generator (update a 0.2.x, 0.3.x or 0.4.x folder with the same ISO, or generate into a new folder). From 0.4.2 / 0.4.2.1, 0.4.3 updates EBOOT.PBP and converted data (adds ui-fonts.n2fm and 68 per-screen .n2um UI mipmap files in pack.n2pk, updates qrmode.n2ui, parts-*.n2op, garage.n2gr, city.n2cy, city.n2mp, city.n2vz and rain.n2rr); copying only the EBOOT leaves older menus, car brakes/trunk paint and Coal Harbor barriers/weather. Version 17 saves from 0.4.2 / 0.4.2.1 carry over unchanged (earlier 0.4.1 saves upgrade to version 17 on first write): back up your saves first. Do not mix Xbox and PS2 output.",
+  "elf_sha256": "c768f43b4b971f8ba83e4dd2b825e884c75af182ddd72f17c94db5e3c1936360",
+  "prx_sha256": "26f602d69621cb216d0525089c34dccdf4d56ef8fe657286210031a4dd365a44",
   "debug_overlays": true,
   "tester_invitations_sent_by_this_release": false,
   "qualification_receipts": [],
   "source_candidate": {
-    "id": null,
-    "version": "0.4.2.1",
-    "final_build": "GAME_VERSION=0.4.2.1 PGO+LTO build from clean commit 74c962c4, with the 0.4.2 profile"
+    "id": "e96925f91a9d42b8a47f49ebd80b9a29",
+    "version": "0.4.3-rc.3",
+    "final_build": "GAME_VERSION=0.4.3 PGO+LTO build from clean commit bbdcf9b4"
   },
   "kit_eboot_from_build": {
-    "eboot_sha256": "5f7b9d68cd549e362c3fd52996ec44a6fa44e4a6d425176441dc05ad1fd24828",
-    "note": "the GAME_VERSION=0.4.2.1 PGO+LTO build with its XMB art replaced by the reviewed 0.4.2 kit XMB (ICON0, ICON1, PIC1, SND0); PARAM.SFO and DATA.PSP byte for byte"
+    "eboot_sha256": "153ea1ab7a42e714baecb119fd08f14eb1d0909b4005431286b6750cbf3051d1",
+    "note": "the GAME_VERSION=0.4.3 PGO+LTO build with its XMB art replaced by the reviewed kit XMB (ICON0, ICON1, PIC1, SND0); PARAM.SFO and DATA.PSP byte for byte"
   }
 }

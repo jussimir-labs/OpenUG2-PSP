@@ -33,6 +33,26 @@ TEXT = {'.py', '.rs', '.c', '.h', '.cpp', '.js', '.ts', '.css', '.html', '.md',
         '.txt', '.json', '.yaml', '.yml', '.toml', '.sh', '.bat', '.command', '.xml', '.csv'}
 WORDS = re.compile(r'[^\W_]+', re.UNICODE)
 PRINTABLE = re.compile(rb'[\x20-\x7e]{4,}')
+IDENT_SPAN = re.compile(r'[\w./-]+')
+PROSE_SKIP = re.compile(
+    r'--[\w-]++|(?:[\w.-]++/)+[\w.-]*+|[\w-]++\.[A-Za-z0-9]++|\.[\w-]++|([\w]++(?:-[\w]++)*+|\.+(?=\.))'
+)
+PROSE_SKIP_NO_SLASH = re.compile(
+    r'--[\w-]++|[\w-]++\.[A-Za-z0-9]++|\.[\w-]++|([\w]++(?:-[\w]++)*+|\.+(?=\.))'
+)
+
+
+def strip_identifiers(line):
+    """Strip CLI flags and filesystem/dotted identifiers without quadratic regex backtracking."""
+    if '/' not in line and '.' not in line and '--' not in line:
+        return line
+    def _clean(match):
+        token = match.group(0)
+        if '/' not in token and '.' not in token and '--' not in token:
+            return token
+        pattern = PROSE_SKIP if '/' in token else PROSE_SKIP_NO_SLASH
+        return pattern.sub(lambda p: p.group(1) or '', token)
+    return IDENT_SPAN.sub(_clean, line)
 PBP_SECTIONS = ('PARAM.SFO', 'ICON0.PNG', 'ICON1.PMF', 'PIC0.PNG', 'PIC1.PNG', 'SND0.AT3', 'DATA.PSP', 'DATA.PSAR')
 PBP_ART = ('ICON0.PNG', 'ICON1.PMF', 'PIC0.PNG', 'PIC1.PNG', 'SND0.AT3')
 
@@ -99,7 +119,7 @@ class Checker:
                     self.issue(path, 'restricted-reference', f'Line {number}: restricted development attribution')
             if project:
                 # CLI compatibility spellings and filesystem identifiers are not prose.
-                prose = re.sub(r'--[\w-]+|(?:[\w.-]+/)+[\w.-]*|[\w-]+\.[A-Za-z0-9]+|\.[\w-]+', '', line)
+                prose = strip_identifiers(line)
                 terms = {fingerprint(w) for w in WORDS.findall(prose)} - allowed
                 if terms & self.strong or len(terms & self.context) >= 4:
                     self.issue(path, 'language', f'Line {number}: project text must be English')
