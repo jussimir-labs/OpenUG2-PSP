@@ -1704,7 +1704,7 @@ static int load_player_once_checked(int l,int *build_refused) {
     /* the garage's showroom keeps its files and strips between builds (beta
      * issue 114): not the street's car, nor the PSP-1000's short heap */
     {extern int flares_lamps_keep,garage_skin_keep;flares_lamps_keep=garage_skin_keep=parts_fast;}
-    garage_keep=parts_fast && l==1 && mode==MODE_SHOWROOM && !small_memory;
+    garage_keep=parts_fast && l==1 && mode==MODE_SHOWROOM && !small_memory;garage_stream=small_memory;
     if(!garage_keep){garage_keep_drop();strip_keep_drop();}
     /* The showroom never plays the engine. Resolve it with the street
      * model, so browsing cars does not rebuild the expensive grain cache. */
@@ -1732,9 +1732,26 @@ static int load_player_once_checked(int l,int *build_refused) {
         }
         if(!d && small_memory && (front_retire_others(front)|race_screens_drop()|city_retire()))
             d=complete?garage_build_complete(f->model,l==1,&player_look,&len):garage_build(f->model,l==1,&player_look,&len);
+        /* a preview the caller can refuse: the car shown goes too, last, as
+         * its blocks are of the build's own sizes ("Preview failed" with 3.8
+         * MB of the heap free, beta issue 319). Still no room: the look
+         * shown before is built again, and the preview refused. */
+        if(!d && small_memory && build_room_on && model.data && build_refused) {
+            fail_model(&model);player_custom_car=player_custom_lod=-1;build_room_frees++;
+            d=complete?garage_build_complete(f->model,l==1,&player_look,&len):garage_build(f->model,l==1,&player_look,&len);
+            if(!d && l==1)d=complete?garage_build_complete(f->model,0,&player_look,&len):garage_build(f->model,0,&player_look,&len);   /* the street's, half its size, with the part on */
+            if(d)build_room_saves++;
+            else {
+                *build_refused=1;player_look=was_look;car_damaged=was_damaged;
+                d=complete?garage_build_complete(f->model,l==1,&player_look,&len):garage_build(f->model,l==1,&player_look,&len);
+            }
+        }
+        /* still no block for the garage's car: the street's, half its size,
+         * with the parts on, before the stock pack without them */
+        if(!d && small_memory && build_room_on && l==1 && !build_refused && !complete)d=garage_build(f->model,0,&player_look,&len);
         if(d && build_fail_test){free(d);d=NULL;}
         now=sceKernelGetSystemTimeWide();build_ms=(now-at)/1000.f;at=now;
-        if(!d && (build_refused || mycars_edit || (qr_own_domain && qr_tuned_slot>=0))) {
+        if(!d && model.data && (build_refused || mycars_edit || (qr_own_domain && qr_tuned_slot>=0))) {
             player_look=was_look;car_damaged=was_damaged;
             model_load_stage="garage-build";model_requested=0;if(build_refused)*build_refused=1;
             goto player_loaded;
