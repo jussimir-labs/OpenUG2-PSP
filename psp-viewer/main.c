@@ -12484,6 +12484,13 @@ static int race_screens_drop(void) {
      * reads its own (load_racer, as opp_loaded no longer matches); the
      * showroom's 1.1 MB found the heap 8.4 MB free and no block for it */
     opp_models_drop();
+    /* and the street rivals bound to those models: rivals_load fills only
+     * unbound slots, so a rival still bound to a freed model was never
+     * read again and stayed invisible (draw_rival skips opp_loaded<0)
+     * while still driving and colliding, until the next race. Off and
+     * unbound, the same pick is read again back on the street. */
+    for(int k=0;k<OUTRUN_CARS;k++)if(outrun.r[k].car==&opp_car[k]){outrun_abort();break;}
+    for(int k=0;k<OUTRUN_CARS;k++)if(outrun.r[k].car==&opp_car[k])outrun.r[k].car=NULL;
     race_screens.out=1;race_screens.drops++;
     return 1;
 }
