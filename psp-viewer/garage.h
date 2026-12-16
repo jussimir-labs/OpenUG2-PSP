@@ -282,6 +282,7 @@ unsigned char *garage_build(const char *model,int detail,const CarLook *l,long *
  * read and the parts' and the rims' files open between them, for the
  * garage's parts on trial; garage_keep_drop lets them go. */
 extern int garage_keep;
+extern int garage_stream;   /* the stock pack copied from its file into the composed car, never whole in memory (the PSP-1000's heap) */
 void garage_keep_drop(void);
 typedef struct { float base_ms,parts_ms,decals_ms,compose_ms; } GarageBuildTimes;
 extern GarageBuildTimes garage_build_times;
