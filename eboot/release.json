@@ -1,38 +1,37 @@
 {
-  "candidate": "beta-v0.4.3",
-  "candidate_id": "beta-v0.4.3-ebfe4a18",
-  "release_tag": "v0.4.3",
-  "version": "0.4.3",
-  "update_version": "0.4.3",
-  "game_version": "0.4.3",
-  "eboot_sha256": "ebfe4a18a027a0fcda857964b6a480e6cc33943ef4f87896ca41496f8cea9e78",
-  "eboot_bytes": 6363385,
+  "candidate": "beta-v0.5.0",
+  "candidate_id": "beta-v0.5.0-5f094a8d",
+  "release_tag": "v0.5.0",
+  "version": "0.5.0",
+  "update_version": "0.5.0",
+  "game_version": "0.5.0",
+  "eboot_sha256": "5f094a8d20f4adfa71441a2f01110014788a1d6260441ea21ca4531f49a193be",
+  "eboot_bytes": 4678017,
   "xmb_art": "the kit's own XMB for 0.4.2+: icon (ICON0.PNG), 144x80 icon video (ICON1.PMF) and background (PIC1.PNG) by BananaSplitGamer (beta issue #205), paired with the updated I Need Speed chorus theme audio (SND0.AT3, 193,296 B, valid PSP 6.61 smpl/fact loop bounds) on Jussimir's direction of 03/12/2026; only these exact reviewed sections are allowed (tools/pbp.py KIT_XMB, release_policy.json reviewed_xmb_sets). The generator keeps them, so the card's EBOOT.PBP is the kit's for both sources; PARAM.SFO and DATA.PSP are the build's",
-  "build_id": "f455c95e",
-  "source_commit": "f455c95eb9b75e007549eb7d51384cc4fa94e727",
+  "build_id": "0354c475",
+  "source_commit": "0354c475d25431cd5f64f86db79f1c741826a2c4",
   "build_flags": [
     "PGO=use (3-scene profile from tools/pgo.sh)",
     "LTO=1",
     "RELEASE=0",
     "PSP_LARGE_MEMORY=1",
-    "GAME_VERSION=0.4.3"
+    "GAME_VERSION=0.5.0"
   ],
   "supported_sources": [
     "xbox",
     "ps2"
   ],
   "publication_status": "OPEN_BETA_CANDIDATE",
-  "quality_approval": "Version 0.4.3 (Black Betty), integrating 28 beta issue fixes plus Tunnel Construction (4401) Drag AI fix: Quick Race Free Run mode and original mode emblems (#206), crisper menu text and UI icon mipmaps via ui-fonts.n2fm and .n2um on extended-memory PSPs (#245), Car Specialties draw-only preview skip and tighter ISO High Memory headroom cushion (#298), D-Pad progressive steering ramp and PS2 16% analog stick dead zone default (#312), PSP-1000 highway Drag fixed ring buffer and Reverse Drag mirrored lanes (#247), Tunnel Construction (4401) and sloped Drag AI wall/median/traffic avoidance (commit f455c95e), Career Car Select original prompts (#314), Rachel's 350Z preserved on non-career menus (#297), floating world icon 2:1 scaling (#303), all-four-wheel brakes and body-colored/green calipers (#212), painted Custom Trunk Layout interior (#316), start-grid crowd alignment (#91), Car Specialties Visual Rating updates (#302), Showcase Show Off open doors and darker viewfinder (#309), wider SUV showroom camera (#278), XMB Look Back flash fix (#259), saved camera preference across menus/shops (#273), Hood/Bumper/mirror roll direction (#296), Coal Harbor Shipyard/Railyard ramp barriers and indoor hangar rain shelter (#209, #211, #307), continuous curb drop shadows (#262), highway headlight projection without lower-deck blocks or slope polygon clipping (#264, commit 5ea7630e), opponent/traffic car paint lighting mathematically calibrated to SPEED2.EXE car.efx + IN_GAME_RIG + per-car LightMaterial at 9.06/10 CIELAB parity without white washout (#210, commit bbdcf9b4), Windows 10 generator file picker foreground and quoted path support (#310), reliable Career stage unlock cutscenes (#228), savedata Load/New Profile hang fix (#269), and PSP-1000 Sprint 4101 / Center City memory stability (#274, #313). Validated on physical PSP-3000 by Jussimir (XMB ISO launch of v0.4.3-rc.3, commit f455c95e) and via 6 automated RAM stress tests on physical PSP-3000 restricted to PSP-1000 24 MiB user + 4 MiB volatile RAM (newcareer 3689f 96.7%, Sprint 4101 8347f 99.0%, City Core 4127 9000f 97.9%, Outrun heavy traffic 3600f 99.5%, Drag 4401 4025f 96.9% 4/4 finished, 32-part custom shops 8521f; 0 admission failures, 0 pauses, 0 audio dropouts), plus PPSSPPHeadless dual-profile validation (--model 1 extended and --model 0 compact: lighting-fixes PASS, career-start-dual PASS, release_flow --dual PASS). Both full PS2 (171 files, 851 packed entries, data_id 3444) and Xbox (173 files, 849 packed entries, data_id e127) E2E ISO conversions completed and self-verified on macOS arm64; physical PSP-1000 XMB/ms0 and Xbox runtime gameplay on physical PSP hardware remain pending external testing. Not a final release, physical PSP-1000, all-device, full-game, visual-fidelity or stable-30-fps approval.",
+  "quality_approval": "Version 0.5.0 (In My Head), integrating 46 open beta issue fixes: competitive console-matched AI across Circuit, Sprint, URL, Street X, Drag, Drift, and Free Roam Outrun with Career Difficulty, Catch-Up, and fitted Outrun rival upgrades (#240), 2-Player Ad Hoc Sprint multiplayer (#343), Change Parts in the Garage with v19 save wheel ownership (#196, #279, #338), Carbon Fiber Hoods, Split Hoods, Spoilers, and Roof Scoops with procedural 2x2 twill weave, trilinear mipmaps, and curved clearcoat specular at zero FPS cost (#349), full 7-category Dyno fine-tuning with live NOSGraph (#284), title-screen Cheat Codes and 32 Loading Tips (#270), Garage Galleries/Signed Sponsors/vinyl layer reorder/working Save policy (#29, #147, #173, #176, #279), Movie Subtitles and localization updates (#99), 5-rival URL tournaments, original console MeloMvr physics for rivals/traffic/Dyno/Junkman and 3D overpass collision (#317), Power Slide & Cleared Accident nitrous bonuses (#132), dynamic Bayview street lights, console reflections, Pearlescent paint, stretched wet-road flares, customized Outrun rivals (#71, #182, #271), prop shatter/respawn, studio adaptive audio mixing and Alert Volume (#169), 41 engine sweetener banks and 6-voice traffic audio (#142), audio peak limiter and stall muting (#345), instant rim hot-swap and VRAM LRU cache (#149, #272), sceMpeg Media Engine N2MV v4 support (#175), Car Lot multi-copy ownership (#327), Career SUV-only opponents (#328), Rachel 350Z Quick Race Drift physics (#332), Race Engage spacing (#333), 360 spin nitrous bonus (#334), PSP-1000 Main Menu startup dialog fade-in (#337), flipped car ground sliding (#339), and comprehensive PSP-1000/2000/3000/Go/Street memory, Body Shop, race-start, rival-visibility, cutscene audio, and 30 FPS p95 frame-pacing fixes (#252, #254, #313, #319, #320, #321, #323, #326, #331, #336). Validated for clean build 0354c475 (PGO + LTO parity clean-up on top of 9cafd591 twill carbon, c7d805cf #349 and 4f7150c1 #319 30 FPS p95; calibrated PPSSPPHeadless 2.0.1 A/B before/after: Garage 29.65->29.69 FPS, 360-deg orbit 29.97->29.97 FPS, Bayview Circuit race 29.92->29.82 FPS): host tests PASS (5/5 test_zone_return + test_carbon_hoods + career/garage/shop/mycars suites; 4f7150c1 passed 17/17 #319 suite + bit-exact clip_batch + 7/7 audio ASan/UBSan; 0e30796e baseline passed 52/52 + 26/26 #240 AI + 14/14 #343 Ad-Hoc + 25/25 smoke + Ad-Hoc duels), PPSSPPHeadless 2.0.1 visual & functional Carbon Fiber Hood / Split Hood / Spoiler / Roof Scoop PASS (#349), garage/specialties/specialties-rating smokes PASS, mandatory career-start-dual PASS on both extended (--model 1, peak 42.93 MB) and compact PSP-1000 (--model 0, peak 17.21 MB) with 0 loading stalls, 0 model-blob/critical alloc failures, 0 road missing, and 0 hole frames, release_flow.py --dual --dialog-auto --debug-build PASS on both --model 1 extended and --model 0 compact (stray=[]), and prior 4f7150c1 perf measurements showed calibrated PPSSPPHeadless 2.0.1 FPS PASS (Free Roam 99.5% direct, Sprint 4101 96.54% v2, Outer Ring 98.95% v2), and physical PSP-3000 restricted to 24 MiB (25,165,824 B, 333 MHz, ARK-5 5.0.2 / PSPLink 3.2.1 via host0:) confirmed 30 FPS at p95 across all four modes on confirmed presentation swaps (Sprint 4101 98.16% ack, Circuit 4013 98.57% ack, Street X 4602 98.96% ack, Drift 4311 96.89% ack; all p95=33.33 ms, presentation_valid=true, 0 rejected, 0 holes, 0 stream failures). Both full PS2 (171 files, 851 packed entries, data_id 3681, 130 arch records) and Xbox (173 files, 849 packed entries, data_id 352a, 131 arch records) E2E ISO conversions (81 steps including all 28 movies) completed and self-verified on macOS arm64 using the bundled native runtime and Rust accelerator. Physical PSP-1000 hardware and full-career playthrough remain pending. Not a final release, physical PSP-1000, all-device, full-game, or visual-fidelity approval.",
   "known_issues": [
-    "No physical PSP-1000 has run this build: the compact profile was measured on a PSP-3000 limited to PSP-1000 memory and in PPSSPP set to PSP-1000.",
-    "Stable 30 fps throughout the whole game is not yet established: Free Roam (99.5% calibrated) and Tunnel Construction Drag (99.4% on physical PSP-3000 extended profile) hold 30 fps, while other races and dense city zones can still drop frames.",
+    "Physical PSP-3000 restricted to 24 MiB (25,165,824 B) verified Sprint 4101 (98.16% ack), Circuit 4013 (98.57% ack), Street X 4602 (98.96% ack), and Drift 4311 (96.89% ack) at 30 FPS p95 via PSPLink host0:, while physical PSP-1000 hardware and Memory Stick XMB boot of this exact 0.5.0 build remain pending.",
+    "Stable 30 fps throughout the whole game (including every dense city zone and full Career) is not yet established on all hardware, though calibrated Free Roam (99.5%), Sprint 4101 (96.54%), Outer Ring (98.95%), and the four 24 MiB PSP-3000 races all hold 30 fps at p95.",
     "Full-career completion and all save/reload paths are not qualified.",
     "Xbox converted data were generated and reference-checked end-to-end on macOS arm64 but not played through on physical PSP hardware.",
-    "Drift audio cuts/clicks, pause sound and braking sound still need tester confirmation.",
-    "Custom dyno and special presets use the earlier handling path; collisions retain port adaptations.",
-    "Materials, visibility, doors, movies and all audio/camera combinations need broader testing.",
-    "The original US PS2 disc image has not been independently verified; PAL and other revisions are refused.",
-    "Menu camera height on the stick, shop rooms' own lighting and the Body Shop part browser are still open."
+    "2-Player Ad Hoc Sprint is currently Sprint-only with stock Peugeot 206 cars and needs real multi-PSP RF testing beyond dual-instance PPSSPP.",
+    "Version 19 saves written when storing extra owned wheels in Change Parts cannot be opened by 0.4.x builds; back up PSP/SAVEDATA first.",
+    "Windows x64 generator package was cross-built on macOS with PE import audit and fail-closed release_guard checks; live Windows execution QA remains pending.",
+    "The original US PS2 disc image has not been independently verified; PAL and other revisions are refused."
   ],
   "reference_scope": "Full ISO conversions (Xbox and PS2) by this kit's native generator on macOS arm64; the card's EBOOT.PBP is the kit's, with its own XMB, for both sources. Output identity does not establish gameplay quality.",
   "files_by_source": {
@@ -40,22 +39,22 @@
     "xbox": 173
   },
   "source_data_ids": {
-    "ps2": "3444",
-    "xbox": "e127"
+    "ps2": "3681",
+    "xbox": "352a"
   },
-  "data_compatibility": "Install the complete output of this generator (update a 0.2.x, 0.3.x or 0.4.x folder with the same ISO, or generate into a new folder). From 0.4.2 / 0.4.2.1, 0.4.3 updates EBOOT.PBP and converted data (adds ui-fonts.n2fm and 68 per-screen .n2um UI mipmap files in pack.n2pk, updates qrmode.n2ui, parts-*.n2op, garage.n2gr, city.n2cy, city.n2mp, city.n2vz and rain.n2rr); copying only the EBOOT leaves older menus, car brakes/trunk paint and Coal Harbor barriers/weather. Version 17 saves from 0.4.2 / 0.4.2.1 carry over unchanged (earlier 0.4.1 saves upgrade to version 17 on first write): back up your saves first. Do not mix Xbox and PS2 output.",
-  "elf_sha256": "c768f43b4b971f8ba83e4dd2b825e884c75af182ddd72f17c94db5e3c1936360",
-  "prx_sha256": "26f602d69621cb216d0525089c34dccdf4d56ef8fe657286210031a4dd365a44",
+  "data_compatibility": "Install the complete output of this generator (PSP/GAME/OpenUG2-PSP or OpenUG2-PSPv050.iso; updating a 0.2.x, 0.3.x or 0.4.x folder with the same ISO automatically migrates from legacy PSP/GAME/NFSU2VIEW). From 0.4.3, 0.5.0 updates EBOOT.PBP and converted data; copying only the EBOOT leaves older converted race, HUD, and career data. Version 17 saves from 0.4.2 / 0.4.3 carry over unchanged and upgrade to version 19 only when needed to store extra owned wheels in Change Parts (earlier builds cannot open a v19 save): back up your saves first. Do not mix Xbox and PS2 output.",
+  "elf_sha256": "fd50d18bbbc3fd60cd6001344c804ee13658ff30571a886e3e053c97f01bce6a",
+  "prx_sha256": "2bae311ea07271b3416a2b4581bdd8f49cd324fdc0f071fcc360b57ef176dc68",
   "debug_overlays": true,
   "tester_invitations_sent_by_this_release": false,
   "qualification_receipts": [],
   "source_candidate": {
-    "id": "e96925f91a9d42b8a47f49ebd80b9a29",
-    "version": "0.4.3-rc.3",
-    "final_build": "GAME_VERSION=0.4.3 PGO+LTO build from clean commit bbdcf9b4"
+    "id": "0354c475d25431cd5f64f86db79f1c741826a2c4",
+    "version": "0.5.0-rc.1",
+    "final_build": "GAME_VERSION=0.5.0 PGO+LTO build from clean commit 0354c475"
   },
   "kit_eboot_from_build": {
-    "eboot_sha256": "153ea1ab7a42e714baecb119fd08f14eb1d0909b4005431286b6750cbf3051d1",
-    "note": "the GAME_VERSION=0.4.3 PGO+LTO build with its XMB art replaced by the reviewed kit XMB (ICON0, ICON1, PIC1, SND0); PARAM.SFO and DATA.PSP byte for byte"
+    "eboot_sha256": "4a2650285d543a0793494898a8c363eae9fe0419c3cf3d12c89f37d813e1987d",
+    "note": "the GAME_VERSION=0.5.0 PGO+LTO build with its XMB art replaced by the reviewed kit XMB (ICON0, ICON1, PIC1, SND0); PARAM.SFO and DATA.PSP byte for byte"
   }
 }

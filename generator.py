@@ -98,7 +98,7 @@ def validate_paths(iso, output, root=ROOT):
     if not iso_text or not output_text:
         raise UserError('Choose your ISO and output folder.')
     if os.name == 'nt' and (re.fullmatch(r'[A-Za-z]:', iso_text) or re.fullmatch(r'[A-Za-z]:', output_text)):
-        raise UserError('Enter a full Windows path including the folder or file name (for example D:\\NFSU2-PSP).')
+        raise UserError('Enter a full Windows path including the folder or file name (for example D:\\OpenUG2-PSP).')
     try:
         disc, out = native_runtime.local_path(iso_text), native_runtime.local_path(output_text)
         if disc.is_dir():
@@ -148,7 +148,10 @@ def validate_paths(iso, output, root=ROOT):
 def previous_generation(out):
     """A folder this tool generated before: it is updated in place (build_game.py --update)."""
     out = Path(out)
-    return (out / '.nfsu2-psp-build').is_file() and (out / 'PSP/GAME/NFSU2VIEW/EBOOT.PBP').is_file()
+    return (out / '.nfsu2-psp-build').is_file() and (
+        (out / 'PSP/GAME/OpenUG2-PSP/EBOOT.PBP').is_file()
+        or (out / 'PSP/GAME/NFSU2VIEW/EBOOT.PBP').is_file()
+    )
 
 
 def remember_generation(job, version, state=None):
@@ -530,7 +533,7 @@ def native_pick(kind):
     if wsl:
         path = subprocess.check_output(['wslpath', '-u', path], text=True).strip()
     if folder:
-        return str((PureWindowsPath(path) if os.name == 'nt' else Path(path)) / 'NFSU2-PSP')
+        return str((PureWindowsPath(path) if os.name == 'nt' else Path(path)) / 'OpenUG2-PSP')
     return path
 
 
@@ -575,7 +578,7 @@ class Application:
             return data
 
     def log(self, line):
-        line = line.rstrip('\r\n')
+        line = re.sub(r'#token=[^\s]+', '#token=[redacted]', line.rstrip('\r\n'))
         if not line:
             return
         with self.lock:
@@ -907,6 +910,15 @@ def open_browser(url):
         webbrowser.open(url)
 
 
+def announce_interface(url, launcher_pipe):
+    if launcher_pipe:
+        # The native launcher consumes this private pipe and opens the browser.
+        print('NFSU2_GENERATOR_URL=' + url, flush=True)
+    else:
+        address = url if sys.stdout.isatty() else url.partition('#')[0]
+        print('Local interface: ' + address, flush=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--probe', action='store_true')
@@ -915,6 +927,7 @@ def main():
     args = parser.parse_args()
     if args.probe:
         result = probe(); print(json.dumps(result, ensure_ascii=False)); return 0 if result['ready'] else 1
+    launcher_pipe = os.environ.pop('NFSU2_LAUNCHER_PIPE', '') == '1' and args.no_browser and not sys.stdout.isatty()
     config = ROOT / '.tools'
     config.mkdir(exist_ok=True)
     lease = (config / 'browser-generator.lock').open('a+b')
@@ -927,14 +940,14 @@ def main():
         previous = json.loads(lease.read())
         if not args.no_browser:
             open_browser(previous['url'])
-        print('NFSU2_GENERATOR_URL=' + previous['url'], flush=True)
+        announce_interface(previous['url'], launcher_pipe)
         print('The generator is already open on this computer.'); return 0
     token = secrets.token_hex(32)
     app = Application()
     server = ThreadingHTTPServer(('127.0.0.1', args.port), handler_for(app, token))
     url = 'http://127.0.0.1:' + str(server.server_port) + '/#token=' + token
     lease.seek(0); lease.truncate(); lease.write(b'\0' + json.dumps(dict(url=url, pid=os.getpid())).encode('utf-8')); lease.flush()
-    print('NFSU2_GENERATOR_URL=' + url, flush=True)
+    announce_interface(url, launcher_pipe)
     print('NFSU2 PSP — local generator ' + ('ready at the address above' if args.no_browser else 'opened in your browser')
           + '. Keep this window open during conversion.', flush=True)
     if not args.no_browser:
@@ -948,6 +961,8 @@ def main():
     finally:
         cancel_active_picker()
         server.server_close()
+        lease.seek(1)
+        lease.truncate()
         lease.close()
 
 

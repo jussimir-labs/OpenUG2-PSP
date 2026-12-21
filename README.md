@@ -1,11 +1,11 @@
-# NFSU2 PSP — Open Beta, version 0.4.3
+# NFSU2 PSP — Open Beta, version 0.5.0
 
 Welcome to the open beta of the native PSP port of *Need for Speed Underground 2*.
 Anyone can download it, play it on a real PSP and report what they find. Thank you for helping test it.
 
 **Start here:** use the **native generator ZIP for your computer**, extract the entire folder,
 and follow the steps below. The packages are on the
-[v0.4.3 release](https://github.com/jussimir-labs/OpenUG2-PSP/releases/tag/v0.4.3).
+[v0.5.0 release](https://github.com/jussimir-labs/OpenUG2-PSP/releases/tag/v0.5.0).
 Windows x64, Linux x86-64, Apple Silicon and Intel Mac use separate downloads. The original
 [RC21 source kit](https://github.com/jussimir-labs/OpenUG2-PSP/releases/tag/v0.1.0)
 remains available with its older setup requirements.
@@ -93,7 +93,9 @@ The generator does not run from Game Mode.
    helper; keep it open. The generator page then opens in your default browser.
    **Close helper**, at the bottom of the page, ends the helper and closes that window.
 4. If no browser opens, copy the `Local interface: http://127.0.0.1:…` line from the terminal
-   into a browser. The address works only on this computer.
+   into a browser. The address works only on this computer. Keep the full link private.
+   Redirected output omits the session token. For a copyable link, run the helper
+   directly in a terminal without redirecting its output.
 
 From a terminal (Konsole on SteamOS), the same thing is:
 
@@ -102,7 +104,7 @@ cd ~/Downloads/NFSU2-Generator-linux-x64
 sh Generate-game.sh
 ```
 
-Choose an output folder on a drive with 12 GB free, such as `~/NFSU2-PSP` in your home folder.
+Choose an output folder on a drive with 12 GB free, such as `~/OpenUG2-PSP` in your home folder.
 A microSD card used by Steam also works if it has the space. The ISO and output pickers use the
 desktop's file dialog (KDE or GNOME); without one, paste full paths into the fields.
 
@@ -110,10 +112,10 @@ desktop's file dialog (KDE or GNOME); without one, paste full paths into the fie
 
 1. The helper opens the local browser interface. **Verify included tools** checks your download if needed; there is no dependency installation step.
 2. Choose your ISO and a **new, empty output folder**. Keep source detection on **Automatic**.
-   The folder picker creates `NFSU2-PSP` inside the selected folder; a typed path is used as entered.
+   The folder picker creates `OpenUG2-PSP` inside the selected folder; a typed path is used as entered.
 3. Click **Generate PSP game**. The tool validates the source, reads it directly from the ISO, converts the
-   assets including all 28 movies, and compares the result against the 0.4.3 reference.
-4. Wait for successful identity verification. The game is in `<output>/PSP/GAME/NFSU2VIEW`.
+   assets including all 28 movies, and compares the result against the 0.5.0 reference.
+4. Wait for successful identity verification. The game is in `<output>/PSP/GAME/OpenUG2-PSP`.
    On Windows, Linux and Intel Macs some movies, audio, geometry and racing-line files are reported as
    **equivalent**: the same structure, with bytes rounded differently by an x86 processor. That
    is a successful result.
@@ -151,7 +153,7 @@ The update falls back to a complete generation, and says why in the log, when th
 output cannot be reused: a different ISO or source, a modified or incomplete `PSP` folder, a
 generator version it does not know, or different movie options. Nothing derived from the game is
 downloaded: every converted file still comes from your own ISO, on your computer. After updating,
-copy the complete `PSP/GAME/NFSU2VIEW` folder to the card again (section 3).
+copy the complete `PSP/GAME/OpenUG2-PSP` folder to the card again (section 3).
 
 Conversion diagnostics stay on your computer in `registros`: `computer-*.json` records the
 OS version, CPU model, logical processor count, RAM total and available, destination disk
@@ -173,7 +175,7 @@ Advanced CLI: `./nfsu2-generator serve --no-browser` starts the same interface w
 ## 3. Install on the PSP
 
 1. Back up `PSP/SAVEDATA`. Connect the PSP by USB and select **Settings → USB Connection**.
-2. Confirm the destination is your PSP's card. Copy the generated `PSP/GAME/NFSU2VIEW` folder
+2. Confirm the destination is your PSP's card. Copy the generated `PSP/GAME/OpenUG2-PSP` folder
    to the card's corresponding folder. Keep the complete folder together.
    On Windows/Linux, merge the generated `PSP` folder with the card's existing `PSP` folder.
 3. On macOS, use the included copy helper to avoid Finder's `._` sidecar files:
@@ -187,17 +189,17 @@ Advanced CLI: `./nfsu2-generator serve --no-browser` starts the same interface w
    **Game → Memory Stick** in the XMB.
 
 **Updating an older beta:** update your previous output folder (above) or generate in a new one, and install the complete result.
-From 0.4.2 / 0.4.2.1, 0.4.3 updates `EBOOT.PBP` and converted data (adds `ui-fonts.n2fm` and 68 `.n2um` UI mipmap files inside `pack.n2pk`, updates `qrmode.n2ui`, car/garage packages, Coal Harbor barriers in `city.n2cy`, and Shipyard rain shelter in `rain.n2rr`). Copying only the executable leaves older menu mipmaps, car models, and city barriers. Version 17 saves from 0.4.2 / 0.4.2.1 carry over unchanged (earlier 0.4.1 saves upgrade to version 17 on first write): back up `PSP/SAVEDATA` first.
+From 0.4.3, 0.5.0 updates `EBOOT.PBP` and converted data (race, HUD, and career conversion updates alongside the 0.5.0 executable). Copying only the executable leaves older converted data behind. Version 17 saves from 0.4.2 / 0.4.3 carry over unchanged and upgrade to version 19 only when needed to store extra owned wheels in **Change Parts** (earlier builds cannot open a v19 save): back up `PSP/SAVEDATA` first.
 Never mix Xbox and PS2 output, and do not delete `PSP/SAVEDATA` when updating.
 
 ### Install as an ISO
 
-With **Also create a PSP ISO** on (the default), the generator also writes `NFSU2-PSP.iso` in the
+With **Also create a PSP ISO** on (the default), the generator also writes `OpenUG2-PSPv050.iso` in the
 output folder, next to `PSP`, after the folder passes verification. It holds the same verified game
 files as the folder, laid out as a PSP disc, and it is read back and checked after it is written.
 On the command line, add `--psp-iso` to `build_game.py`.
 
-1. Copy `NFSU2-PSP.iso` (about 2 GB) to the card's `ISO` folder (create `ISO` at the card's root if needed). On
+1. Copy `OpenUG2-PSPv050.iso` (about 2 GB) to the card's `ISO` folder (create `ISO` at the card's root if needed). On
    macOS, copy it with Finder or `cp`; a single file leaves no `._` files in the game.
 2. Eject the card and launch **NFSU2 ISO** under **Game → Memory Stick**. Loading ISOs needs custom
    firmware with an ISO driver (tested with ARK on a PSP-3000).
@@ -208,10 +210,10 @@ On the command line, add `--psp-iso` to `build_game.py`.
    with **UMD/ISO Cache** disabled:
    - **ARK-4 / ARK-5:** **Extra Memory** in ARK settings (tested on a PSP-3000).
    - **PRO-C (6.60 / 6.61):** **Force High Memory Layout** in the Recovery Menu (not yet tested).
-   Or install the `PSP/GAME/NFSU2VIEW` folder instead, which gets the full 39 MB heap automatically.
+   Or install the `PSP/GAME/OpenUG2-PSP` folder instead, which gets the full 39 MB heap automatically.
 4. The ISO keeps options, records, saves and bug reports on the Memory Stick, like the folder does.
 
-Use one of the two at a time: the folder under `PSP/GAME/NFSU2VIEW` or the ISO. They share the same
+Use one of the two at a time: the folder under `PSP/GAME/OpenUG2-PSP` or the ISO. They share the same
 saves. To update the ISO, generate again (or update your output folder) with the option on and copy
 the new file over the old one.
 
@@ -224,20 +226,20 @@ This is an unfinished beta, with known gameplay, visual, audio and performance l
 You do not need an invitation: a free GitHub account is enough to open an issue.
 
 Report one problem per [GitHub issue](https://github.com/jussimir-labs/OpenUG2-PSP/issues/new?template=bug_report.yml).
-Include the version (**0.4.3**, on the title screen and above the debug lines; the debug lines can be turned on in **Options → Debug**), device/firmware, game source, car/mode/track, steps, expected
+Include the version (**0.5.0**, on the title screen and above the debug lines; the debug lines can be turned on in **Options → Debug**), device/firmware, game source, car/mode/track, steps, expected
 and actual behavior, and a photo or short video when possible. **L + R + SELECT** writes a
 technical bug file, not a screenshot. Zip the generated `bug-N.n2bug` before attaching it.
 See the [illustrated English guide](docs/bug-reporting-guide-EN.pdf).
 
 ## Build identity
 
-| Item | 0.4.3 value |
+| Item | 0.5.0 value |
 | --- | --- |
-| Version | `0.4.3` (executable `0.4.3`) |
-| Embedded build | `f455c95e` |
-| EBOOT SHA-256 (the download's) | `ebfe4a18a027a0fcda857964b6a480e6cc33943ef4f87896ca41496f8cea9e78` |
-| Xbox data ID | `e127` |
-| PS2 data ID | `3444` |
+| Version | `0.5.0` (executable `0.5.0`) |
+| Embedded build | `0354c475` |
+| EBOOT SHA-256 (the download's) | `5f094a8d20f4adfa71441a2f01110014788a1d6260441ea21ca4531f49a193be` |
+| Xbox data ID | `352a` |
+| PS2 data ID | `3681` |
 | Memory profile | Chosen at boot: extended (32 MB or more) or compact (PSP-1000) |
 
 These values identify the kit; you do not need to calculate hashes to report a bug.

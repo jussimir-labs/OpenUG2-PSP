@@ -102,25 +102,33 @@ class Checker:
     def text(self, path, text, allowed, project=True, binary=False):
         text = html.unescape(unicodedata.normalize('NFKC', text))
         for number, line in enumerate(text.splitlines(), 1):
+            words = WORDS.findall(line)
             signatures = set()
-            for token in WORDS.findall(line):
+            complete_ascii = line.isascii()
+            for token in words:
                 lower = token.casefold()
                 if binary and len(lower) < 4 and not re.search(r'powered|assistant|generat|model|chat|[0-9]', line, re.I):
+                    complete_ascii = False
                     continue
                 signature = fingerprint(lower)
-                versionless = fingerprint(re.sub(r'\d+$', '', lower))
+                # Only start at the beginning of a digit run, even in long binary symbols.
+                versionless = fingerprint(re.sub(r'(?<!\d)\d+$', '', lower)) if lower[-1].isdecimal() else signature
                 if (signature in self.terms and signature not in allowed) or (versionless in self.terms and versionless not in allowed):
                     self.issue(path, 'restricted-reference', f'Line {number}: restricted development reference')
                 signatures.add(signature)
-            tokens = [w.casefold() for w in WORDS.findall(line)]
             if signatures & self.hints:
+                tokens = [w.casefold() for w in words]
                 if any(fingerprint(' '.join(tokens[i:i+n])) in self.phrases
                        for n in (2, 3, 4) for i in range(len(tokens)-n+1)):
                     self.issue(path, 'restricted-reference', f'Line {number}: restricted development attribution')
             if project:
                 # CLI compatibility spellings and filesystem identifiers are not prose.
                 prose = strip_identifiers(line)
-                terms = {fingerprint(w) for w in WORDS.findall(prose)} - allowed
+                # Only reuse a complete set with identical normalization and token boundaries.
+                if complete_ascii and prose == line:
+                    terms = signatures - allowed
+                else:
+                    terms = {fingerprint(w) for w in (words if prose == line else WORDS.findall(prose))} - allowed
                 if terms & self.strong or len(terms & self.context) >= 4:
                     self.issue(path, 'language', f'Line {number}: project text must be English')
 

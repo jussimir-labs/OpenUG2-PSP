@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""NFSU2 PSP: generate PSP/GAME/NFSU2VIEW from your own game ISO.
+"""NFSU2 PSP: generate PSP/GAME/OpenUG2-PSP from your own game ISO.
 
     python3 build_game.py PATH/TO/ISO [--output FOLDER] [--source xbox|ps2]
 
 The executable is included in eboot/EBOOT.PBP, without any of the game's
 art. This tool verifies the ISO, extracts its files, runs the converters in
-tools/, and assembles the memory card package in FOLDER/PSP/GAME/NFSU2VIEW,
+tools/, and assembles the memory card package in FOLDER/PSP/GAME/OpenUG2-PSP,
 its EBOOT.PBP with the XMB icon and background made from the ISO. All generated files stay inside
 FOLDER: temporary extraction and conversion files in .trabalho (removed on
 success unless --keep-work is set), and step logs in registros.
@@ -513,7 +513,31 @@ def run_step(i, name, secs, cmd, work, logs, env):
 
 GRAPH = HERE / 'manifests/steps.json'
 UPDATE_FROM = HERE / 'manifests/update-from'
-PSP_ISO = 'NFSU2-PSP.iso'      # step 6 (--psp-iso): the verified folder as a PSP ISO, tools/psp_iso.py
+GAME_DIR = 'PSP/GAME/OpenUG2-PSP'
+LEGACY_GAME_DIR = 'PSP/GAME/NFSU2VIEW'
+
+
+def psp_iso_name(version=None):
+    """Versioned ISO filename for ms0:/ISO, e.g. 0.5.0 -> OpenUG2-PSPv050.iso."""
+    if not version:
+        try:
+            version = json.loads((HERE / 'eboot/release.json').read_text()).get('version', '')
+        except (OSError, ValueError):
+            version = ''
+    tag = ''.join(ch for ch in str(version).split('-', 1)[0] if ch.isalnum())
+    return f'OpenUG2-PSPv{tag}.iso' if tag else 'OpenUG2-PSP.iso'
+
+
+def existing_game_dir(out):
+    """Locate the generated game folder in out (current OpenUG2-PSP or legacy NFSU2VIEW)."""
+    for rel in (GAME_DIR, LEGACY_GAME_DIR):
+        p = out / rel
+        if (p / 'EBOOT.PBP').is_file():
+            return p
+    return out / GAME_DIR
+
+
+PSP_ISO = psp_iso_name()      # step 6 (--psp-iso): the verified folder as a PSP ISO, tools/psp_iso.py
 STATE = '.nfsu2-psp-steps.json'     # in the output: each step's stamp, the base of a later update
 CACHE = '.nfsu2-psp-cache'          # in the output: the steps' files a later step reads that the card's folder leaves out
 DIST = 'dist/PSP/GAME/NFSU2VIEW/'
@@ -706,18 +730,28 @@ def previous_version(old):
     return None
 
 
-def previous_stamps(out, old, graph, source, movies, disc):
+def step_state(out, old, disc):
+    """Only the matching generation can attest to its intermediate files."""
+    path = out / STATE
+    if path.is_file() and not path.is_symlink():
+        try:
+            state = json.loads(path.read_text())
+        except (OSError, ValueError):
+            return {}
+        if (isinstance(state, dict) and state.get('tools_sha256') == old.get('tools_sha256')
+                and state.get('disc') == disc and isinstance(state.get('stamps'), dict)):
+            return state
+    return {}
+
+
+def previous_stamps(out, old, graph, source, movies, disc, *, state=None):
     """The previous generation's stamps of these steps: its own record
     (STATE), or worked out from manifests/update-from (the published
     version's code hashes and commands). (stamps, None) or (None, why)."""
-    state = out / STATE
-    if state.is_file():
-        try:
-            prev = json.loads(state.read_text())
-        except ValueError:
-            prev = {}
-        if prev.get('tools_sha256') == old.get('tools_sha256') and prev.get('disc') == disc:
-            return [prev['stamps'].get(name) for name in graph.names], None
+    if state is None:
+        state = step_state(out, old, disc)
+    if state:
+        return [state['stamps'].get(name) for name in graph.names], None
     for path in sorted(UPDATE_FROM.glob('*.json')):
         table = json.loads(path.read_text())
         if table.get('candidate') != old.get('candidate'):
@@ -736,7 +770,7 @@ def update_plan(out, old, graph, stamps, source, args, disc):
     """What an update of out reuses of its previous generation: (plan, None)
     or (None, why it cannot). The plan: the steps to convert again (with
     why) and the previous folder's files."""
-    game = out / 'PSP/GAME/NFSU2VIEW'
+    game = existing_game_dir(out)
     if old.get('source') != source.name:
         return None, f'the previous generation used {old.get("source")}, not {source.name}'
     if old.get('iso_sha256') != disc.split(':', 1)[1]:
@@ -744,10 +778,11 @@ def update_plan(out, old, graph, stamps, source, args, disc):
     if bool(old.get('movies')) != (not args.skip_movies):
         return None, 'the previous generation used a different movie option'
     if not (game / 'EBOOT.PBP').is_file():
-        return None, 'the previous PSP/GAME/NFSU2VIEW folder is incomplete'
+        return None, f'the previous {GAME_DIR} folder is incomplete'
     if graph is None:
         return None, 'this version has no step graph (manifests/steps.json)'
-    before, why = previous_stamps(out, old, graph, source, not args.skip_movies, disc)
+    state = step_state(out, old, disc)
+    before, why = previous_stamps(out, old, graph, source, not args.skip_movies, disc, state=state)
     if before is None:
         return None, why
     manifest = HERE / 'manifests' / f'{old.get("candidate")}-{source.name}.json'
@@ -765,8 +800,22 @@ def update_plan(out, old, graph, stamps, source, args, disc):
         return None, ('the previous folder was changed or is incomplete (different: ' + ', '.join(differ[:5] or ['none'])
                       + '; missing: ' + ', '.join(missing[:5] or ['none']) + ')')
     files = package_files(game)
-    cached = {p.relative_to(out / CACHE).as_posix(): (p, 0, None) for p in (out / CACHE).rglob('*') if p.is_file()} \
-        if (out / STATE).is_file() and (out / CACHE).is_dir() else {}
+    # Only intermediates missing from the verified package may come from
+    # the cache. An old or damaged cache is a miss, not a new input.
+    cached = {}
+    hashes = state.get('cache_sha256')
+    cache = out / CACHE
+    if isinstance(hashes, dict) and cache.is_dir() and not cache.is_symlink():
+        for p in {p for inputs in graph.inputs for p in inputs}:
+            if p not in hashes or (p.startswith(DIST) and p[len(DIST):] in files):
+                continue
+            path = cache / p
+            try:
+                if (path.is_file() and not path.is_symlink() and path.resolve().is_relative_to(cache.resolve())
+                        and sha256(path) == hashes[p]):
+                    cached[p] = (path, 0, None)
+            except (OSError, RuntimeError):
+                continue
     n = len(graph.names)
     rerun = {i: 'changed' for i in range(n) if stamps[i] != before[i]}
     restorable = lambda p: p in cached or (p.startswith(DIST) and p[len(DIST):] in files)   # noqa: E731
@@ -827,6 +876,7 @@ def keep_inputs(graph, work, out, files):
     """CACHE: the files some step reads from another that the card's folder
     leaves out (converters' tables, .tools/cache), as the generation left
     them: a later update restores them instead of converting their step again."""
+    hashes = {}
     keep = out / (CACHE + '.novo')
     if keep.exists():
         shutil.rmtree(keep)
@@ -834,11 +884,17 @@ def keep_inputs(graph, work, out, files):
         if p.startswith(DIST) and p[len(DIST):] in files or not (work / p).is_file():
             continue
         (keep / p).parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(work / p, keep / p)
+        digest = hashlib.sha256()
+        with (work / p).open('rb') as source, (keep / p).open('wb') as target:
+            while chunk := source.read(1 << 20):
+                target.write(chunk)
+                digest.update(chunk)
+        hashes[p] = digest.hexdigest()
     if (out / CACHE).exists():
         shutil.rmtree(out / CACHE)
     if keep.exists():
         keep.rename(out / CACHE)
+    return hashes
 
 
 def previous_generation(out):
@@ -1087,9 +1143,9 @@ def main():
         package(work, out, logs, env)
         # Bind the marker to actual final logical payloads, including patched bars.
         subprocess.run([sys.executable, 'tools/data_id.py',
-                        str(out / 'PSP/GAME/NFSU2VIEW'), '--normalize-package-owned'],
+                        str(out / GAME_DIR), '--normalize-package-owned'],
                        cwd=work, env=env, check=True)
-        game = out / 'PSP/GAME/NFSU2VIEW'
+        game = out / GAME_DIR
         size = sum(p.stat().st_size for p in game.iterdir())
         work_bytes = sum(p.stat().st_size for p in work.rglob('*') if p.is_file() and not p.is_symlink())
 
@@ -1149,32 +1205,34 @@ def main():
         if old is not None:
             (out / '.nfsu2-psp-build').write_text(json.dumps(identity, sort_keys=True) + '\n')
         if stamps:
-            keep_inputs(graph, work, out, package_files(game))
+            cache_sha256 = keep_inputs(graph, work, out, package_files(game))
             (out / STATE).write_text(json.dumps(dict(schema=1, tools_sha256=identity['tools_sha256'], disc=disc, runtime=runtime,
-                                                     stamps=dict(zip(graph.names, stamps))), indent=0) + '\n')
+                                                     cache_sha256=cache_sha256, stamps=dict(zip(graph.names, stamps))), indent=0) + '\n')
         if not args.keep_work:
             shutil.rmtree(work)
         # after the work folder is gone: the ISO's 2 GB never add to the conversion's peak
+        iso_name = psp_iso_name(release.get('version'))
         if getattr(args, 'psp_iso', False):
-            say(f'\n6. Writing the PSP ISO ({PSP_ISO})')
+            say(f'\n6. Writing the PSP ISO ({iso_name})')
             sys.path.insert(0, str(HERE / 'tools'))
             import psp_iso
             try:
-                assets, disc_files, iso_bytes = psp_iso.export(game, out / PSP_ISO)
+                assets, disc_files, iso_bytes = psp_iso.export(game, out / iso_name)
             except (OSError, ValueError) as e:
                 report['psp_iso'] = {'error': str(e)}
                 (out / 'relatorio.json').write_text(json.dumps(report, indent=1, ensure_ascii=False) + '\n')
                 raise Failure(f'the PSP ISO could not be written: {e}. The verified folder is in {game}.')
-            report['psp_iso'] = {'file': PSP_ISO, 'bytes': iso_bytes, 'assets': assets, 'disc_files': disc_files, 'read_back_verified': True}
+            report['psp_iso'] = {'file': iso_name, 'bytes': iso_bytes, 'assets': assets, 'disc_files': disc_files, 'read_back_verified': True}
             (out / 'relatorio.json').write_text(json.dumps(report, indent=1, ensure_ascii=False) + '\n')
-            say(f'  {PSP_ISO}: {disc_files} files, {iso_bytes / 2**30:.1f} GB, read back and checked.')
-        elif (out / PSP_ISO).exists():
-            say(f'  Note: {PSP_ISO} in the output folder is from an earlier generation; generate with the PSP ISO option to replace it.')
+            say(f'  {iso_name}: {disc_files} files, {iso_bytes / 2**30:.1f} GB, read back and checked.')
+        elif (out / iso_name).exists() or (out / 'NFSU2-PSP.iso').exists():
+            old_iso = iso_name if (out / iso_name).exists() else 'NFSU2-PSP.iso'
+            say(f'  Note: {old_iso} in the output folder is from an earlier generation; generate with the PSP ISO option to replace it.')
         say(f'\nFinished in {human(time.monotonic() - t_start)}: {game}')
         say(f'  {report["files"]} files, {size / 2**30:.1f} GB. For PSP installation, see README.md, "Install on PSP".')
         if 'psp_iso' in report:
-            say(f'  PSP ISO: {out / PSP_ISO} (copy it to ms0:/ISO; see README.md, "Install as an ISO").')
-            say('  ISO tip: on 64 MB PSPs with PRO-C / ME, the ISO unlocks full 39 MB RAM automatically; on ARK, enable Extra Memory for NFSU20001 (ISO Cache off) or use the PSP/GAME/NFSU2VIEW folder.')
+            say(f'  PSP ISO: {out / iso_name} (copy it to ms0:/ISO; see README.md, "Install as an ISO").')
+            say(f'  ISO tip: on 64 MB PSPs with PRO-C / ME, the ISO unlocks full 39 MB RAM automatically; on ARK, enable Extra Memory for NFSU20001 (ISO Cache off) or use the {GAME_DIR} folder.')
         if report['known_issues']:
             say('  Known beta limitations: see KNOWN_ISSUES.md.')
         return 0

@@ -18,6 +18,113 @@ lines; please include it when you report a problem. Test builds carry a suffix, 
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-19 — In My Head
+
+EA Trax: *In My Head*, Queens of the Stone Age.
+
+Bayview just got meaner, brighter, and louder: **46 open beta issues** addressed in one major
+release — **competitive console-matched AI** across all 7 race modes (including Career difficulty,
+Catch-Up, and upgraded Free Roam Outrun rivals), **2-Player Ad Hoc Sprint** multiplayer, **full
+7-category Dyno tuning**, **Change Parts** in the Garage, **2,226 dynamic Bayview street lights**,
+**console reflections and Pearlescent paint**, **studio adaptive audio mixing with all 41 engine
+sweetener banks**, **movie subtitles**, **instant showroom rim hot-swap**, and a major round of
+memory and stability fixes across both **PSP-1000** and extended-memory PSPs (PSP-2000/3000/Go/Street).
+
+A new game executable and updated converted data: update your earlier output folder with the
+**0.5.0** generator (same ISO) or generate into a new folder, and install the complete
+`PSP/GAME/OpenUG2-PSP` folder (or the new `OpenUG2-PSPv050.iso`). Starting with **0.5.0**,
+the generator standardizes its output names to `PSP/GAME/OpenUG2-PSP` and versioned
+`OpenUG2-PSPv050.iso` (updating an older `0.4.x` output folder automatically migrates from
+`PSP/GAME/NFSU2VIEW` while keeping all `PSP/SAVEDATA` saves unchanged — remove any old
+`PSP/GAME/NFSU2VIEW` folder or `NFSU2-PSP.iso` from your Memory Stick to avoid duplicates).
+Version 17 saves from **0.4.2 / 0.4.3** carry over cleanly (saves upgrade to version 19 only
+when needed to remember extra owned wheels in **Change Parts**; earlier builds cannot open a
+v19 save, so back up `PSP/SAVEDATA` first).
+
+### Added
+
+- Free Roam can now save a small diagnostic report if the road or your car fails to load. Look for `bug-auto-N.n2bug` when reporting the problem ([#326]).
+
+- **Ad Hoc Sprint** ([#343]) is in development for two nearby PSPs. Choose **2 Player Ad Hoc** from the main menu, select Sprint and pick the same track on both systems. One player creates the room and the other joins. Each driver gets a full screen. Both drivers use a stock Peugeot 206. You can still join if the host’s confirmation takes a few seconds to arrive. After the race, Event Results shows both finish times and highlights your row. Your Career progress and solo records stay separate.
+
+- **Instant rim browsing, VRAM LRU cache, projected LOD & compressed city pipeline ([#149], [#272])**: Browsing rims in the showroom now hot-swaps only the four wheel meshes instead of rebuilding the entire car, with memoized rim brand/style catalogs and vertex-once quantization cutting menu build stalls dramatically. Added projected screen-size LOD selection, conditional GE hardware clip-planes, an EDRAM LRU cache for hot CLUTs/textures (active in 2-buffer mode via DMA), volatile-memory drop hooks, optional `sceIoReadAsync` overlapped world reads, 2D Morton-ordered cell layout, runtime near-plane clipping for unsplit (`--split 0`) city geometry, and `"N2CZ"` LZ4/RLE collision compression (cutting collision grid size by ~93% while staying backward-compatible with existing `.n2cy` archives).
+- **Studio adaptive audio mixing, cabin acoustics & Alert Volume ([#169])**: Wired console `MAPOUTPUT` camera mixing (`view_slew` curves for Chase, Hood, and Bumper views), interior cabin filtering with dedicated roof-rain crossfading (`rain_in`), camera-distance low-pass attenuation (`0x46F460`), real-time engine ducking on drive-bys, tunnels, landings, heavy impacts, and Rachel's speech, plus a dedicated **Alert Volume** slider in **Options > Audio** controlling Free Roam/HUD chime levels.
+- **Full engine sweetener banks (`SWTN`), impact stingers, storm weather audio & 6-voice traffic up to 70 m ([#142])**: Extracted all 41 per-car `swtn-*.n2sf` banks (high-RPM shift disengage/engage sweeteners, `EngOffSweet` overrun layers, and per-car exhaust pops) and all 20 `SoundFX_Select` stingers (`GB_NOS` overfilled nitrous punch, 6 `CollisionStream` heavy crash variants, 4 mono `BLOWNENGINE` Drag blowouts, and 9 `THUNDERSTRM` storm thunderclaps), added the idle `FX_WIND_Weather` ambient wind bed, unlocked all 5 simultaneous rival AEMS sources on extended-memory PSPs, and expanded street traffic audio to 6 simultaneous voices up to 70 m with directional 3D attenuation.
+- **Dynamic Bayview street, torch & car-to-car lighting**: Extracted 2,226 real street and tunnel dynamic lights from Bayview (`0x80135000` → `lights*.n2lt`) alongside real-time start-line flag-girl torches and nearby car headlights/taillights, illuminating the player's body paint, chrome/rims, opponents, and traffic as cars drive through the city.
+- **Console body reflections, angle-shifting Pearlescent paint, stretched wet-road flares & customized Outrun rivals ([#271], [#182], [#71])**: Envmap reflections now tint using each paint material's `PM_ENV` range, Pearlescent paints preserve angle-dependent color shift across street and dawn lighting, wet roads cast vertically stretched light-flare reflections with gradual rain drying hysteresis, extended-memory PSPs hold high gameplay car LOD longer, and Free Roam Outrun rivals now roam Bayview in customized paint, body kits, spoilers, rims, tint, and neon.
+- **Prop shatter/respawn, colored tire smoke & industrial chimneys**: Shattered glass props burst into `FX_GLASS` shards and knocked props respawn cleanly out of view after 2 s; specialty road surfaces emit blue/yellow/red tire smoke; and Bayview's industrial smokestacks billow continuous AcidFX smoke.
+- **Hardware Media Engine `sceMpeg` movie support (`N2MV` v4 / PSMF ringbuffer) ([#175])**: Added official user-mode `sceMpeg` PSMF ringbuffer playback in `movie.c` and `--psmf` output in `tools/convert_movies.py` for native 29.97 fps Media Engine video decoding without kernel hacks, while remaining fully compatible with v1–v3 `.n2mv` movies.
+- **Change Parts** in the Garage lists the parts you own for the current car. You can reinstall them for free, including rims, spinners, and Carbon Fiber body parts. Saves use v19 only when needed to remember the extra wheels. Earlier builds cannot open a v19 save ([#196], [#279], [#338]).
+- **Carbon Fiber Hoods, Split Hoods, Spoilers & Roof Scoops ([#349])**: Full Carbon Fiber variants are now available for purchase in **Body Shop > Hoods**, **Car Specialties > Split Hoods**, **Body Shop > Spoilers**, and **Body Shop > Roof Scoops** (alongside the existing Carbon Side Mirrors and Carbon Trunk / Body Kit), matching the console catalog's styles, Stage 3–5 and unique showcase unlocks, pricing (Hoods $1,600 / $2,000 / $2,300; Spoilers $1,000 / $1,250 / $1,500; Roof Scoops $750 / $900 / $1,300), Visual Rating points, My Cars support, and independent **Change Parts** ownership alongside painted parts. All carbon fiber surfaces now render with a procedural **2×2 twill weave**, 3-level trilinear mipmaps (6.25 KiB total, preventing rotation/distance moiré), and curved clearcoat specular highlights at zero FPS cost.
+- **Full 7-category Dyno fine-tuning with per-mode setups & live `NOSGraph` ([#284])**: Expanded the Dyno beyond 5 basic sliders to all 7 console categories (**Suspension**, **Drivetrain**, **Aerodynamics**, **Tires & Brakes**, **ECU**, **Turbo**, and **Nitrous**), saved independently per race mode (Circuit, Sprint, Drag, Drift, Street X/URL) with 9-point zero-sum ECU/Turbo bars and a live Nitrous Duration vs. Power curve.
+- **Title-screen Cheat Codes & 32 context-aware Loading Tips ([#270])**: Classic Underground 2 button codes now unlock session bonuses and cash right from the title screen, and loading screens rotate through all 32 original context-filtered tips.
+- **Garage Galleries, Signed Sponsors, Vinyl Layer Reordering & functional Save policy ([#29], [#173], [#176], [#147], [#279])**: Added **View Signed Sponsors** and **Magazine & DVD Covers Gallery** in the Garage, `Square` vinyl layer reordering, widebody/carbon/hood part-conflict notices, automatic 10-second shop door closure, full HUD visibility cycling (`L + Select`), `Score`/`Leaderboard`/5-mode `Split Time`/`Off` minimap options, console countdown scaling in Quick Race, and working **Save** policy (**Autosave / Prompt / Off**).
+- **Movie Subtitles & menu localization updates ([#99])**: Extracted timed subtitles from the disc's `SUBTITLES` files into `subtitles.n2sb` (21 movies, 160 cues) rendered automatically over cutscenes in your selected language, alongside localized **Speedometer Units** and neon prerequisite labels.
+- **Full 5-rival URL tournaments**: Bayview Underground Racing League events now field all 5 rivals (6 cars on track, with 6 simultaneous engine audio sources), matching the console grid and standings.
+- **Original console physics for rivals, traffic, and custom Dyno/Junkman builds**: Race rivals and knocked-off-rail traffic now run on the original `MeloMvr` physics mover instead of legacy arcade handling, and custom Dyno sliders, unique Junkman upgrades, visual body-kit aerodynamics, and URL short-track tuning all stay inside the original physics core.
+- **Reactive race AI & smarter Bayview traffic ([#240])**: Rivals now apply difficulty throttle caps outside Drag, actively block faster followers, react sideways when bumped (`IJustGotHit`), reverse out of snags (`GetUnstuck`), only hard-reset when at least 50 m out of sight, and pull smoothly into the right lane after crossing the finish line. Street traffic expands to a 16-car, 250–500 m bubble with active lane-switching around obstacles and recovery after light bumps.
+
+### Fixed
+
+- Orange SUV races in Career now field only SUV opponents (Escalade, Hummer H2, and Navigator) instead of mixing in regular street cars ([#328]).
+- At the Car Lot, you can now own multiple copies of the same car in separate garage slots, stock previews no longer pull your customized paint or parts, and switching cars in the Garage picks the exact slot you selected ([#327]).
+- Pulling a clean 360° spin now reliably awards the **360** style moment and its nitrous refill ([#334]).
+- Quick Race Drift with Rachel's 350Z now runs on the console Drift physics model instead of falling back to legacy arcade handling, so tapping the handbrake breaks the rear loose cleanly ([#332]).
+- Race Engage messages now leave clean spacing between the **Purse** reward line and the message body ([#333]).
+- On PSP-1000 and compact-memory ISO boots, the startup notice on the Main Menu now fades in with its full dialog box and text instead of leaving a floating **OK** button, and can also be dismissed with **START** ([#337]).
+- Rolling onto your side or roof now keeps the car sliding on top of the road until the automatic reset kicks in instead of sinking through the ground and bouncing back out ([#339]).
+- Audio peaks and sustained loud sounds are now limited. Interrupted streams fade back in, and the game mutes severe overloads or prolonged stalls ([#345]).
+
+- Longer trips back to Free Roam, the Garage or the main menu now show the loading screen. When you resume Free Roam from the Garage, the loading animation keeps moving until the city appears. Quick transitions still go straight through ([#279]).
+- If Free Roam pauses because the road failed to load, you can resume driving once the road data is available again. If your car fails to load on the way to the garage, you can retry or press Triangle to return to the main menu ([#326]).
+- Driving through Coal Harbor in Free Roam is smoother, with the same road reflections and draw distance ([#326]).
+- Wet roads no longer flash black beside your car as you round a bend or drive across an overpass.
+- On PSP-1000, street rivals can reappear after you leave a shop or the garage instead of staying invisible while still showing on the radar ([#313], thanks to [iCleyvin](https://github.com/iCleyvin) for [PR #341](https://github.com/jussimir-labs/OpenUG2-PSP/pull/341)).
+- On PSP-1000, the Body Shop can show more detailed previews of bumpers, body kits and rims when memory is fragmented. It retries loading the parts list after a failure and can still show the street model with your parts fitted if the detailed preview won't fit ([#319], adapted from [iCleyvin’s PR #340](https://github.com/jussimir-labs/OpenUG2-PSP/pull/340)).
+- On PSPs with extra memory, the Body Shop can now free space from the cached car and an inactive replay if a part preview fails after several races ([#319]).
+- On PSP-1000, recording traffic for the replay now keeps nearby road sections loaded when it needs more memory ([#319]).
+- The game now prioritizes missing sections of road ahead during Sprints and keeps room for the track while saving results and loading the next race ([#319]).
+- Reduced the pause when the crowd appears after a race. The post-race scene can now start as soon as it’s ready ([#319]).
+- Smoother 30 FPS pacing on PSP-1000 and compact-memory sessions across Sprint, Circuit, Street X, and Drift through faster near-camera road clipping, HUD text caching, and audio mixing without reducing draw distance or rivals ([#319]).
+- Extended-memory PSPs now fall back to the compact replay ring on a fragmented heap (such as Drag or Caleb Reece's final Career race), retry rival car loads after reclaiming memory, and always close the loading screen cleanly on a failed race start instead of stalling on `"LOADING IS TAKING TOO LONG"` ([#320], [#321], [#323], [#331]).
+- Prevented HUD/pause memory recovery from unloading incoming rival models during race grid setup (which left opponents invisible on first entry), and ensured Free Roam Outrun rivals reload cleanly after cutscenes or memory reclamation ([#313], [#336]).
+- Cutscenes now reclaim idle memory and retry with audio when MP3 audio buffers fail to allocate on a tight heap (such as late-Stage 5 Caleb cutscenes) instead of playing muted ([#331]).
+- **Change Parts** in the Career Garage is available for reinstalling owned parts and wheels ([#338]).
+- On PSP-1000, race scenery now uses temporary memory when available, leaving more room to unpack roads and barriers and reducing mid-race loading pauses ([#252]).
+- On PSP-1000, Career Sprints in Bayview now load the road and barriers at the starting grid before nearby scenery, just like Quick Race ([#252]).
+- When you switch races, the game now drops pending requests for the previous course’s barriers while keeping requests for city streets that are still in use ([#252]).
+- On PSP-1000, the game now tries to keep the road in view at the finish line while loading the results screens. It frees up scenery only if those screens run out of memory ([#313]).
+- **Competitive console-matched AI across Circuit, Sprint, URL, Street X, Drag, Drift, and Free Roam Outrun ([#240])**: Career races now honor **Options > Gameplay > Career Difficulty** (Easy / Medium / Hard) instead of staying locked to Medium, enable console Catch-Up by default in Career (fixing the top-speed clamp, Street X negative-gap lookup, and straightaway pace-ratio slowdown that held rivals back), stop rivals from over-braking on gentle bends or dropping 10% pace off-screen, and upgrade Free Roam Outrun rivals to match your car's fitted performance parts and difficulty instead of running stock.
+- When a rear hit pushes your car into a barrier, the game now checks the fitted bodywork again before the next frame ([#317]).
+- Drivers leave intersections clear when a queue blocks the exit, even around a bend. Cross traffic can pass while they wait ([#240]).
+- Traffic now respects the right of way at wide intersections. Drivers on the street below a bridge no longer stop for cars passing overhead ([#240]).
+- When two drivers start to merge side by side, they now leave room for each other and resume their lane change once the way is clear ([#240]).
+- Traffic approaching the starting grid now follows the actual countdown, including races with faster or slower intros ([#240]).
+- Traffic follows ramps without sudden jumps as the road loads. Stopping on an overpass no longer makes cars on the road below brake or disappear ([#240], [#317]).
+- Traffic judges the speed of cars around bends more accurately. Drivers can now move around you on multi-lane roads, checking for traffic on both sides and following the new lane as the road widens ([#240]).
+- Scraping around a bend sends sparks and wood chips away from the part of the wall you're touching. The effect changes as you slide across different surfaces ([#263]).
+- Skid marks follow crests and dips, keep their width on banked roads and stop at gaps in the road surface data. After a jump, each tire has to slide again before it starts smoking.
+- Hitting two breakable objects in quick succession can now play both impact sounds, even when the first object shatters ([#142]).
+- More cones and signs can fall in a chain reaction. Knocked-over objects no longer reappear too soon when you drive back past them during another collision.
+- The Spinners menu shows the highlighted style’s price and restores your installed wheels when you leave the preview ([#196]).
+- Restarting a URL race preserves points from earlier rounds without counting the same round twice. Finish times now match the race clock across minute changes ([#243]).
+- Restarting a Drag race clears the previous steering input ([#304]). Rivals steer back into a clear lane after a collision and react to the car that hit them ([#240]).
+- Rivals that scrape a barrier just before hitting another car now carry the spin from the first impact into the second ([#317]).
+- Drag and Outrun rivals no longer regain rear grip while both rear wheels are airborne. Time spent away from you now counts toward an Outrun rival’s recovery after a crash ([#240]).
+- Outrun rivals no longer carry an old spin into their next encounter. Wheels that lose contact with the road keep turning without generating grip in midair ([#240], [#317]).
+- The Free Roam minimap can draw nearby streets while the map texture is unavailable after a race ([#253]).
+- Movie subtitles stay within the picture in 4:3 and use English when a translated line is blank ([#99]).
+- Adjusting Alert Volume now changes the chime already playing. Turning it down to zero silences it immediately ([#169]).
+- **Control Car in photo shoots** ([#249]) now stays active until you go back to the viewfinder. Driving more than 25 m used to cut control and prevent you from moving the car again. If the road ahead is still loading, the game waits for it just as it does in Free Roam.
+- **3D overpass/viaduct collision and contact resolution ([#317])**: Hardened stacked-layer wall checks to prevent highway parapet phasing on elevated overpasses, switched car-to-car overlaps to true 3D height spans with console restitution/friction coefficients, and enabled `WildCollisionGravity` on heavy impacts.
+- **Consistent Power Slide points and nitrous refill ([#132])**: Power Slide detection now reads the original physics core's four-wheel contact state and slip angle while cleanly suppressing wall-scrape triggers.
+- Jumping cleanly over another car now earns the 1,000-point **Cleared Accident** bonus. The N2O label flashes green when a race bonus refills your nitrous ([#132]).
+- **Crash camera** ([#249]) now refreshes your paint as the view switches and returns to the chase view without carrying over acceleration from before the impact.
+- **Car paint and reflections** ([#271]) now follow the street view as you leave a shop, pick up changes in sky color, and refresh when the automatic replay camera cuts.
+- Career and Quick Race events load again on PSP-2000, PSP-3000, PSP Go and PSP Street. In 0.4.3 the game kept 2 MB less for itself on these models, and races stopped at "LOADING IS TAKING TOO LONG". The save dialog now borrows memory only while it is open, and the road data for a race is read a section at a time ([#323], [#331]).
+- If rival engine sounds do not fit in memory, the race still starts with fewer engine sounds instead of failing to load ([#323]).
+- High-memory ISO boots with intermediate heap sizes (32–37 MB, such as PSP Go / PRO-C) now use compact race resources instead of hanging at race loading ([#254]).
+
 ## [0.4.3] - 2026-12-10 — Black Betty
 
 EA Trax: *Black Betty*, SpiderBait.
@@ -1540,7 +1647,8 @@ throughout the game were still pending.
 
 - Sponsor-screen and audio-bank ownership problems found in earlier test kits.
 
-[Unreleased]: https://github.com/jussimir-labs/OpenUG2-PSP/compare/v0.4.3...HEAD
+[Unreleased]: https://github.com/jussimir-labs/OpenUG2-PSP/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/jussimir-labs/OpenUG2-PSP/releases/tag/v0.5.0
 [0.4.3]: https://github.com/jussimir-labs/OpenUG2-PSP/releases/tag/v0.4.3
 [0.4.2.1]: https://github.com/jussimir-labs/OpenUG2-PSP/releases/tag/v0.4.2.1
 [0.4.1]: https://github.com/jussimir-labs/OpenUG2-PSP/releases/tag/v0.4.1
@@ -1766,6 +1874,7 @@ throughout the game were still pending.
 [#218]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/218
 [#234]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/234
 [#248]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/248
+[#249]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/249
 [#258]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/258
 [#267]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/267
 [#287]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/287
@@ -1795,6 +1904,8 @@ throughout the game were still pending.
 [#304]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/304
 [#274]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/274
 [#305]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/305
+[#319]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/319
+[#326]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/326
 [#313]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/313
 [#278]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/278
 [#315]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/315
@@ -1821,3 +1932,32 @@ throughout the game were still pending.
 [#264]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/264
 [#210]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/210
 [#245]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/245
+[#240]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/240
+[#196]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/196
+[#253]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/253
+[#317]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/317
+[#284]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/284
+[#270]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/270
+[#147]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/147
+[#279]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/279
+[#271]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/271
+[#175]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/175
+[#169]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/169
+[#272]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/272
+[#345]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/345
+[#327]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/327
+[#328]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/328
+[#332]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/332
+[#333]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/333
+[#334]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/334
+[#337]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/337
+[#339]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/339
+[#323]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/323
+[#331]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/331
+[#254]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/254
+[#320]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/320
+[#321]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/321
+[#336]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/336
+[#338]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/338
+[#343]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/343
+[#349]: https://github.com/jussimir-labs/OpenUG2-PSP/issues/349
