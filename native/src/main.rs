@@ -137,6 +137,20 @@ pub(crate) fn verify(root: &Path) -> Result<Manifest, String> {
     }
     Ok(m)
 }
+// Gatekeeper prompts once per quarantined library; opening the helper already approved the package.
+#[cfg(target_os = "macos")]
+fn clear_quarantine<'a>(root: &Path, files: impl IntoIterator<Item = &'a String>) {
+    use std::{ffi::CString, os::unix::ffi::OsStrExt};
+    let failed = files.into_iter().filter(|relative| {
+        let Ok(path) = safe_path(root, relative) else { return true };
+        let Ok(path) = CString::new(path.as_os_str().as_bytes()) else { return true };
+        let r = unsafe { libc::removexattr(path.as_ptr(), c"com.apple.quarantine".as_ptr(), libc::XATTR_NOFOLLOW) };
+        r != 0 && io::Error::last_os_error().raw_os_error() != Some(libc::ENOATTR)
+    }).count();
+    if failed > 0 {
+        eprintln!("macOS may ask for permission for {failed} included file(s).");
+    }
+}
 fn local_url(s: &str) -> bool {
     let Some(rest) = s.strip_prefix("http://127.0.0.1:") else {
         return false;
@@ -487,6 +501,8 @@ fn run_package(here: &Path, layout: &Layout, args: &Args, delegated: bool) -> Re
     }
     println!("Checking the included runtime and converters...");
     let m = verify(here)?;
+    #[cfg(target_os = "macos")]
+    clear_quarantine(here, m.files.keys());
     // The version name this one has among the installed updates.
     let mine = delegated.then(|| m.generator_version.clone());
     let updated_from = layout
@@ -663,5 +679,29 @@ mod tests {
         ] {
             assert!(safe_path(&root, s).is_err())
         }
+    }
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn clears_quarantine_only_on_listed_files() {
+        let xattr = |args: &[&str], path: &Path| Command::new("xattr").args(args).arg(path).output().unwrap().status.success();
+        let marked = |path: &Path| xattr(&["-p", "com.apple.quarantine"], path);
+        let mark = |path: &Path| assert!(xattr(&["-w", "com.apple.quarantine", "0081;00000000;Safari;"], path));
+        let root = env::temp_dir().join(format!("nfsu2-quarantine-{}", process::id()));
+        fs::create_dir_all(root.join("runtime/lib")).unwrap();
+        let root = root.canonicalize().unwrap();
+        let listed = root.join("runtime/lib/module.so");
+        let unmarked = root.join("runtime/lib/plain.so");
+        let unlisted = root.join("other.so");
+        for f in [&listed, &unmarked, &unlisted] {
+            fs::write(f, b"x").unwrap();
+        }
+        mark(&listed);
+        mark(&unlisted);
+        let files = ["runtime/lib/module.so", "runtime/lib/plain.so"].map(String::from);
+        clear_quarantine(&root, &files);
+        assert!(!marked(&listed));
+        assert!(!marked(&unmarked));
+        assert!(marked(&unlisted));
+        fs::remove_dir_all(&root).unwrap();
     }
 }
