@@ -583,6 +583,39 @@ static int pack_parse(Pack *p) {
 bad:free(p->blob);p->blob=NULL;return 0;
 }
 
+/* The PSP-1000's heap (garage_stream): a pack's heads alone, its payloads
+ * left in the file, where data, v and i are their places. The stock pack
+ * (~620 KB) took the block the shown car had just left, the only one the
+ * composed car fitted in, with 7 MB of the heap free in smaller ones. */
+int garage_stream;
+static FILE *pack_index(Pack *p,const char *name) {
+    memset(p,0,sizeof *p);
+    FILE *f=fopen(name,"rb");if(!f)return NULL;
+    unsigned char h[32];
+    if(fseek(f,0,SEEK_END) || (p->size=ftell(f))<=32 || fseek(f,0,SEEK_SET) || fread(h,1,32,f)!=32 || memcmp(h,"N2PV",4) || rd(h+4)!=3)goto bad;
+    p->ntex=rd(h+8);p->nmesh=rd(h+12);p->car_id=rd(h+20);p->skin=rd(h+24);
+    if(p->ntex>PMAX_TEX || p->nmesh>PMAX_MESH || !(p->blob=malloc((p->ntex+p->nmesh)*24+1)))goto bad;
+    size_t at=32;unsigned char *head=p->blob;
+    for(uint32_t k=0;k<p->ntex+p->nmesh;k++,head+=24) {
+        if(at+24>(size_t)p->size || fseek(f,(long)at,SEEK_SET) || fread(head,1,24,f)!=24)goto bad;
+        at=al16(at+24);
+        if(k<p->ntex) {
+            PTex *t=&p->tex[k];t->head=head;t->key=rd(head);t->len=1024+rd(head+16);
+            t->data=(const unsigned char *)(uintptr_t)at;at=al16(at+t->len);
+        } else {
+            PMesh *m=&p->mesh[k-p->ntex];m->head=head;m->nv=rd(head);m->ni=rd(head+4);m->tex=rd(head+8);m->flags=rd(head+16);
+            m->v=(const unsigned char *)(uintptr_t)at;at=al16(at+m->nv*32);m->i=(const unsigned char *)(uintptr_t)at;at=al16(at+m->ni*2);
+        }
+    }
+    if(at==(size_t)p->size)return f;
+bad:free(p->blob);p->blob=NULL;fclose(f);return NULL;
+}
+/* a payload into the composed car: from memory, or from its place in f */
+static int payload(unsigned char *to,const unsigned char *from,size_t n,FILE *f) {
+    if(!f){memcpy(to,from,n);return 1;}
+    return !fseek(f,(long)(uintptr_t)from,SEEK_SET) && fread(to,1,n,f)==n;
+}
+
 /* ------------------------------------------------------------ the rims */
 /* rims.n2rm (tools/convert_rims.py): per car whether an SUV, its tyre size
  * and its wheels (GU outer face, the width's scale, the side), then the rims
@@ -825,12 +858,14 @@ static unsigned char *build(const char *model,int detail,const CarLook *l,long *
      * the composed car, which fell back to the stock car (beta issue 156). */
     option_table(model);
     snprintf(name,sizeof name,"car-%s%s.n2pv",model,detail?"-detail":"");
+    FILE *stock=NULL;int read_ok=1;   /* garage_stream: the stock pack's payloads still in it */
     int cached=garage_keep;   /* the stock pack kept: base is a view of it, never freed nor handed out */
     if(cached) {
         if(!kept.blob || strcmp(kept_name,name)){free(kept.blob);kept.blob=NULL;kept_name[0]=0;if(pack_read(&kept,name))snprintf(kept_name,sizeof kept_name,"%s",name);}
         if(!kept.blob)return NULL;
         base=kept;
-    } else if(!pack_read(&base,name))return NULL;
+    } else if(garage_stream){if(!(stock=pack_index(&base,name)))return NULL;}
+    else if(!pack_read(&base,name))return NULL;
     garage_build_times.base_ms=lap_ms(&lap);
     int have[GSRC+TRUNK_SLOTS]={0};float out_front=0,out_rear=0;   /* a wide body kit's: the wheels out to its fenders (m) */
     for(int c=0;c<GSRC;c++) {
@@ -845,7 +880,7 @@ static unsigned char *build(const char *model,int detail,const CarLook *l,long *
     }
     if(strict)for(int c=0;c<SRC_BRAKES;c++)if((source_option(l,c) || (c==SRC_RIMS && l && l->rim)) && !have[c]) {   /* (the brakes: the car's own without their pack) */
         if(!cached)free(base.blob);
-        base.blob=NULL;
+        base.blob=NULL;if(stock)fclose(stock);
         for(int j=0;j<GSRC;j++){free(opt[j].blob);opt[j].blob=NULL;}
         return NULL;
     }
@@ -941,7 +976,7 @@ static unsigned char *build(const char *model,int detail,const CarLook *l,long *
     for(uint32_t k=0;k<nmesh;k++){size=al16(al16(al16(size+24)+mesh[k]->nv*32)+mesh[k]->ni*2);tris+=mesh[k]->ni/3;}
     /* Transfer only an unchanged, aligned composition plan. Equal byte counts
      * alone do not establish identity of the textures, meshes or transforms. */
-    int reuse=!cached && ((uintptr_t)base.blob&15u)==0 && size==(size_t)base.size &&
+    int reuse=!cached && !stock && ((uintptr_t)base.blob&15u)==0 && size==(size_t)base.size &&
         ntex==base.ntex && nmesh==base.nmesh && carbon_tex==0xffffffffu &&
         out_front==0.f && out_rear==0.f && npipe<0;
     for(uint32_t k=0;reuse && k<ntex;k++)if(tex[k]!=&base.tex[k])reuse=0;
@@ -966,7 +1001,7 @@ static unsigned char *build(const char *model,int detail,const CarLook *l,long *
         memset(out,0,size);
         uint32_t h[7]={0,3,ntex,nmesh,tris,base.car_id,base.skin};memcpy(out,"N2PV",4);memcpy(out+4,h+1,24);
         size_t at=32;
-        for(uint32_t k=0;k<ntex;k++){memcpy(out+at,tex[k]->head,24);at=al16(at+24);memcpy(out+at,tex[k]->data,tex[k]->len);at=al16(at+tex[k]->len);}
+        for(uint32_t k=0;k<ntex;k++){memcpy(out+at,tex[k]->head,24);at=al16(at+24);read_ok&=payload(out+at,tex[k]->data,tex[k]->len,k<base.ntex?stock:NULL);at=al16(at+tex[k]->len);}   /* (the base's are the first) */
         for(uint32_t k=0;k<nmesh;k++) {
             const PMesh *m=mesh[k];memcpy(out+at,m->head,24);
             if(from[k]>=0 && m->tex!=0xffffffffu){uint32_t t=remap[from[k]][m->tex];memcpy(out+at+8,&t,4);}
@@ -984,7 +1019,8 @@ static unsigned char *build(const char *model,int detail,const CarLook *l,long *
                     memcpy(out+at+8,&carbon_tex,4);memcpy(out+at+12,&white,4);memcpy(out+at+16,&fl,4);memcpy(out+at+20,&uv,4);
                 }
             }
-            at=al16(at+24);memcpy(out+at,m->v,m->nv*32);
+            FILE *in=from[k]==-1?stock:NULL;
+            at=al16(at+24);read_ok&=payload(out+at,m->v,m->nv*32,in);
             int mirrored=0;
             if(from[k]>=GSRC) {   /* a trunk component: onto its marker (GU rows, then the translation) */
                 const float *r=trunk_car.m[l->audio-1][from[k]-GSRC];
@@ -999,12 +1035,14 @@ static unsigned char *build(const char *model,int detail,const CarLook *l,long *
                 for(uint32_t v=0;v<m->nv;v++){float *x=(float *)(out+at+v*32+20);*x+=*x>0?d:-d;}
             }
             if(moved[k]>=0)pipe_move(out+at,m->nv,place[moved[k]]);
-            at=al16(at+m->nv*32);memcpy(out+at,m->i,m->ni*2);
+            at=al16(at+m->nv*32);read_ok&=payload(out+at,m->i,m->ni*2,in);
             if(mirrored!=(moved[k]>=0 && pipe_mirrors(place[moved[k]])))for(uint32_t t=0;t+2<m->ni;t+=3){uint16_t *ix=(uint16_t *)(out+at),w=ix[t+1];ix[t+1]=ix[t+2];ix[t+2]=w;}   /* a mirroring marker (a trunk component's, an exhaust tip's): the winding back */
             at=al16(at+m->ni*2);
         }
         *len=(long)size;
+        if(!read_ok){free(out);out=NULL;}
     }
+    if(stock)fclose(stock);
     if(!cached)free(base.blob);
     base.blob=NULL;
     for(int c=0;c<GSRC+TRUNK_SLOTS;c++)if(have[c]){free(opt[c].blob);opt[c].blob=NULL;}
